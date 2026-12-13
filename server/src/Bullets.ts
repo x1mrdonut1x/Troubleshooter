@@ -1,5 +1,4 @@
 import {
-  BULLET_LIFETIME_TICKS,
   BULLET_SPEED,
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -7,7 +6,8 @@ import {
   TICK_DT,
   blastRadius,
   bulletDamage,
-  bulletIdOf,
+  forEachBulletOfShot,
+  projectileCount,
   bulletRadius,
   decodeAim,
   isTouchingWall,
@@ -18,9 +18,13 @@ import { Columns } from './Columns';
 import type { Enemies } from './Enemies';
 import type { Player } from './Players';
 
-const MAX_BULLETS = 1024;
+// Bullets cross the whole map and a shot may fire several, so many can be in flight at once.
+const MAX_BULLETS = 4096;
 
-/** Every bullet in flight, stored like the enemies: parallel typed arrays, removal by swap. */
+/**
+ * Every bullet in flight, stored like the enemies: parallel typed arrays, removal by swap. A bullet
+ * flies until it hits something or leaves the map.
+ */
 export class Bullets {
   count = 0;
   private readonly columns = new Columns();
@@ -29,29 +33,34 @@ export class Bullets {
   private readonly y = this.columns.add(new Float32Array(MAX_BULLETS));
   private readonly velocityX = this.columns.add(new Float32Array(MAX_BULLETS));
   private readonly velocityY = this.columns.add(new Float32Array(MAX_BULLETS));
-  private readonly life = this.columns.add(new Uint8Array(MAX_BULLETS));
   private readonly damage = this.columns.add(new Uint16Array(MAX_BULLETS));
   private readonly blastLevel = this.columns.add(new Uint8Array(MAX_BULLETS));
 
   constructor(private readonly events: EventWriter) {}
 
-  /** A bullet keeps the damage and the blast its shooter had when firing it. */
+  /**
+   * Fires every bullet of the shot the shooter just took. A bullet keeps the damage and the blast
+   * its shooter had when firing it.
+   */
   spawn(shooter: Player, tick: number) {
-    if (this.count === MAX_BULLETS) return;
-
-    const angle = decodeAim(shooter.aim);
     const blastLevel = shooter.powerups[Powerup.Blast];
-    const index = this.count++;
-    const id = bulletIdOf(shooter.slot, shooter.shotSequence);
-    this.id[index] = id;
-    this.x[index] = shooter.x;
-    this.y[index] = shooter.y;
-    this.velocityX[index] = Math.cos(angle) * BULLET_SPEED;
-    this.velocityY[index] = Math.sin(angle) * BULLET_SPEED;
-    this.life[index] = BULLET_LIFETIME_TICKS;
-    this.damage[index] = bulletDamage(shooter.powerups);
-    this.blastLevel[index] = blastLevel;
-    this.events.bulletSpawned(id, shooter.x, shooter.y, shooter.aim, tick, blastLevel);
+    const damage = bulletDamage(shooter.powerups);
+    const { x, y, slot, shotSequence, aim, powerups } = shooter;
+
+    forEachBulletOfShot(slot, shotSequence, aim, projectileCount(powerups), (id, bulletAim) => {
+      if (this.count === MAX_BULLETS) return;
+
+      const angle = decodeAim(bulletAim);
+      const index = this.count++;
+      this.id[index] = id;
+      this.x[index] = x;
+      this.y[index] = y;
+      this.velocityX[index] = Math.cos(angle) * BULLET_SPEED;
+      this.velocityY[index] = Math.sin(angle) * BULLET_SPEED;
+      this.damage[index] = damage;
+      this.blastLevel[index] = blastLevel;
+      this.events.bulletSpawned(id, x, y, bulletAim, tick, blastLevel);
+    });
   }
 
   // ponytail: bullets are tested at their end position only. A bullet covering more than an
@@ -62,11 +71,10 @@ export class Bullets {
     for (let i = this.count - 1; i >= 0; i--) {
       const x = (this.x[i] += this.velocityX[i] * TICK_DT);
       const y = (this.y[i] += this.velocityY[i] * TICK_DT);
-      const expired = --this.life[i] === 0;
       const outside = x < 0 || x > MAP_WIDTH || y < 0 || y > MAP_HEIGHT;
 
       let hit = false;
-      if (!expired && !outside) {
+      if (!outside) {
         const radius = bulletRadius(this.blastLevel[i]);
         const blast = blastRadius(this.blastLevel[i]);
         hit = enemies.hitByBullet(this.id[i], x, y, radius, this.damage[i], blast);
@@ -77,7 +85,7 @@ export class Bullets {
         }
       }
 
-      if (expired || outside || hit) this.columns.copy(--this.count, i);
+      if (outside || hit) this.columns.copy(--this.count, i);
     }
   }
 }

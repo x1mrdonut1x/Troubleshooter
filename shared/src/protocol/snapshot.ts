@@ -10,7 +10,7 @@ import { ServerMessage } from './messages';
 export const MAX_MONEY = 0xffff;
 
 const HEALTH_BYTE_MAX = 255;
-const SNAPSHOT_HEADER_BYTES = 35 + POWERUP_TYPES;
+const SNAPSHOT_HEADER_BYTES = 39 + POWERUP_TYPES;
 const SNAPSHOT_BASELINE_OFFSET = 5;
 // How many snapshots back a client's acknowledgement may point: 1.6 seconds of them.
 const SNAPSHOT_HISTORY = 32;
@@ -53,6 +53,8 @@ export interface SnapshotSelf extends PlayerState {
   money: number;
   /** All the experience collected so far, the level follows from it. */
   xp: number;
+  /** Ticks until a dead player comes back. */
+  respawnTicks: number;
 }
 
 /** The enemies of one snapshot as they travelled, in the order both ends keep them. */
@@ -121,6 +123,7 @@ export class SnapshotWriter {
     self: SnapshotSelf,
     wave: number,
     enemiesRemaining: number,
+    ticksUntilNextWave: number,
     players: readonly (SnapshotPlayer | undefined)[]
   ) {
     const { writer } = this;
@@ -137,8 +140,10 @@ export class SnapshotWriter {
     for (let type = 0; type < POWERUP_TYPES; type++) writer.u8(self.powerups[type]);
     writer.u16(self.money);
     writer.u32(self.xp);
+    writer.u16(self.respawnTicks);
     writer.u16(wave);
     writer.u16(enemiesRemaining);
+    writer.u16(ticksUntilNextWave);
 
     const playerCountOffset = writer.offset;
     writer.u8(0);
@@ -250,8 +255,10 @@ export interface Snapshot {
   selfPowerups: Uint8Array;
   selfMoney: number;
   selfXp: number;
+  selfRespawnTicks: number;
   wave: number;
   enemiesRemaining: number;
+  ticksUntilNextWave: number;
   playerCount: number;
   players: PlayerRecord[];
   enemyCount: number;
@@ -274,8 +281,10 @@ export function createSnapshot(): Snapshot {
     selfPowerups: createPowerupLevels(),
     selfMoney: 0,
     selfXp: 0,
+    selfRespawnTicks: 0,
     wave: 0,
     enemiesRemaining: 0,
+    ticksUntilNextWave: 0,
     playerCount: 0,
     players: Array.from({ length: MAX_PLAYERS }, () => ({
       slot: 0,
@@ -324,8 +333,10 @@ export function decodeSnapshot(
   for (let type = 0; type < POWERUP_TYPES; type++) snapshot.selfPowerups[type] = reader.u8();
   snapshot.selfMoney = reader.u16();
   snapshot.selfXp = reader.u32();
+  snapshot.selfRespawnTicks = reader.u16();
   snapshot.wave = reader.u16();
   snapshot.enemiesRemaining = reader.u16();
+  snapshot.ticksUntilNextWave = reader.u16();
 
   snapshot.playerCount = Math.min(reader.u8(), MAX_PLAYERS);
   for (let i = 0; i < snapshot.playerCount; i++) {

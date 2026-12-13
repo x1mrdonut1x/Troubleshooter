@@ -72,8 +72,9 @@ export class Enemies {
     }
   }
 
-  // ponytail: checks every enemy in view, fine for the dozen own bullets that ask per frame.
-  // Bucket the enemies in a grid if fire rate upgrades push that into the hundreds.
+  // ponytail: checks every enemy in view, fine for the few dozen own bullets that ask per frame
+  // while they cross the map. Bucket the enemies in a grid if fire rate upgrades push that into
+  // the hundreds.
   isAnyWithin(x: number, y: number, distance: number): boolean {
     for (const { track } of this.views.values()) {
       const dx = track.x - x;

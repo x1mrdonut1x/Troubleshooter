@@ -7,6 +7,7 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   MAX_PLAYERS,
+  PLAYER_MAX_HEALTH,
   PLAYER_SPEED,
   ServerMessage,
   TICK_DT,
@@ -247,6 +248,36 @@ test('walls a player buys and sells reach everyone, and whoever joins later gets
     new EnemyHistory()
   );
   assert.equal(snapshot.selfMoney, 5 + WALL_SELL_PRICE);
+});
+
+test('once every player is dead the game stands still for a moment and then starts over', () => {
+  const room = new Room('lobby');
+  const first = join(room);
+  join(room);
+  const world = room['world'];
+  const [one, two] = world.players.slots;
+  one!.money = 50;
+  one!.shieldTicks = 0;
+  two!.shieldTicks = 0;
+
+  world.players.damage(one!, PLAYER_MAX_HEALTH);
+  tick(room, 0.1);
+  world.players.damage(two!, PLAYER_MAX_HEALTH);
+  tick(room, 2);
+  assert.equal(room['world'], world);
+  assert.ok(!one!.alive && !two!.alive, 'nobody comes back while the game is over');
+
+  const tickBefore = world.tick;
+  const wallMessages = () => first.sent.filter(message => message[0] === ServerMessage.Walls);
+  const wallMessagesBefore = wallMessages().length;
+  tick(room, 1.5);
+
+  const next = room['world'];
+  assert.notEqual(next, world);
+  assert.ok(next.tick > tickBefore, 'the ticks go on counting');
+  assert.ok(next.players.slots[0]!.alive && next.players.slots[1]!.alive);
+  assert.equal(next.players.slots[0]!.money, 0);
+  assert.equal(wallMessages().length, wallMessagesBefore + 1, 'the walls are sent anew');
 });
 
 test('a client that sends nonsense, or floods the room with wall requests, is cut off', () => {

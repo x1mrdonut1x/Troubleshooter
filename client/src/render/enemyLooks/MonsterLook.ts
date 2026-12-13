@@ -1,33 +1,31 @@
 import { Assets, type Texture } from 'pixi.js';
-import deathUrl from '../../assets/monsters/1/Death.png';
-import walkUrl from '../../assets/monsters/1/Walk.png';
+import sheetUrl from '../../assets/monsters/worm/Worm.png';
 import type { EnemySprite } from '../EnemySprite';
 import { sliceFrames } from '../frames';
 import type { EnemyLook } from './EnemyLook';
 
-const FRAME_SIZE = 96;
-const WALK_FRAMES_PER_SECOND = 10;
+// The sheet has a row of crawl frames and a row of death frames, drawn small and shown at twice the size.
+const FRAME_SIZE = 32;
+const ROW = { crawl: 0, death: 1 };
+const CRAWL_FRAMES_PER_SECOND = 10;
 
-/** A monster walks, and that is all there is to see of it until it dies. */
+/** A monster is a worm that crawls, and that is all there is to see of it until it dies. */
 export class MonsterLook implements EnemyLook {
-  readonly anchor = { x: 0.66, y: 0.78 };
-  readonly scale = 1;
+  readonly anchor = { x: 0.5, y: 0.66 };
+  readonly scale = 2;
   readonly deathFrames: Texture[];
-  private readonly walkFrames: Texture[];
+  private readonly crawlFrames: Texture[];
 
-  private constructor(walk: Texture, death: Texture) {
-    this.walkFrames = sliceFrames(walk, FRAME_SIZE);
-    this.deathFrames = sliceFrames(death, FRAME_SIZE);
+  private constructor(sheet: Texture) {
+    this.crawlFrames = sliceFrames(sheet, FRAME_SIZE, ROW.crawl);
+    this.deathFrames = sliceFrames(sheet, FRAME_SIZE, ROW.death);
   }
 
   static async load(): Promise<MonsterLook> {
-    const [walk, death] = await Promise.all(
-      [walkUrl, deathUrl].map(url => Assets.load<Texture>(url))
-    );
-    return new MonsterLook(walk, death);
+    return new MonsterLook(await Assets.load<Texture>(sheetUrl));
   }
 
-  /** Monsters start their walk cycle on different frames so a horde does not march in lockstep. */
+  /** Worms start their crawl on different frames so a horde does not move in lockstep. */
   pose(
     sprite: EnemySprite,
     id: number,
@@ -37,7 +35,7 @@ export class MonsterLook implements EnemyLook {
     tick: number,
     animationSeconds: number
   ) {
-    const frame = Math.floor(animationSeconds * WALK_FRAMES_PER_SECOND) + id;
-    sprite.update(this.walkFrames[frame % this.walkFrames.length], x, y, health, 0);
+    const frame = Math.floor(animationSeconds * CRAWL_FRAMES_PER_SECOND) + id;
+    sprite.update(this.crawlFrames[frame % this.crawlFrames.length], x, y, health, 0);
   }
 }

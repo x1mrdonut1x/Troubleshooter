@@ -88,7 +88,7 @@ interface Client {
 
 export class Room {
   private readonly events = new EventWriter();
-  private readonly world = new World(this.events);
+  private world = new World(this.events);
   private readonly snapshot = new SnapshotWriter();
   private readonly clients: (Client | undefined)[] = new Array(MAX_PLAYERS).fill(undefined);
   private clientCount = 0;
@@ -166,6 +166,7 @@ export class Room {
     }
 
     this.world.step();
+    if (this.world.finished) this.restart();
 
     if (this.world.tick % HEARTBEAT_INTERVAL_TICKS === 0) this.checkHeartbeats();
 
@@ -224,9 +225,29 @@ export class Room {
     });
 
     socket.send(encodeWelcome({ slot: client.slot, session: client.session, room: this.code }));
+    this.sendWorld(socket);
+  }
+
+  /** What a client is told in full instead of as changes: the pickups, the walls and the orbs. */
+  private sendWorld(socket: WebSocket) {
     socket.send(encodePickups(this.world.pickups));
     socket.send(encodeWalls(this.world.buildings.health));
     socket.send(encodeOrbs(this.world.orbs));
+  }
+
+  /**
+   * Everyone starts over in a new game with what they had at the start. The ticks go on counting,
+   * since snapshots and the clients' clocks go by them.
+   */
+  private restart() {
+    const { tick } = this.world;
+    this.world = new World(this.events);
+    this.world.tick = tick;
+    for (const client of this.clients) {
+      if (!client) continue;
+      this.world.players.add(client.slot);
+      if (client.socket?.readyState === WebSocket.OPEN) this.sendWorld(client.socket);
+    }
   }
 
   /**
@@ -354,6 +375,7 @@ export class Room {
       player,
       world.waves.wave,
       world.waves.enemiesRemaining,
+      world.waves.ticksUntilNextWave,
       world.players.slots
     );
 

@@ -4,12 +4,14 @@ import {
   BUILD_CELL_SIZE,
   BUILD_COLUMNS,
   BULLET_DAMAGE,
+  BULLET_SPEED,
   Button,
   ENEMY_RADIUS,
   EnemyHistory,
   EnemyKind,
   EventType,
   EventWriter,
+  HEART_PICKUP,
   MAP_HEIGHT,
   MAP_WIDTH,
   MAX_POWERUP_LEVEL,
@@ -22,6 +24,8 @@ import {
   SLIME_AIRBORNE_SPEED_MULTIPLIER,
   SLIME_JUMP_INTERVAL_TICKS,
   SnapshotWriter,
+  TICK_DT,
+  TICK_RATE,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WALL_COST,
@@ -53,7 +57,15 @@ function seededRandom(seed: number) {
 function decodeEvents(world: World, events: EventWriter) {
   const writer = new SnapshotWriter();
   const { slots } = world.players;
-  writer.begin(world.tick, 0, slots[0]!, world.waves.wave, world.waves.enemiesRemaining, slots);
+  writer.begin(
+    world.tick,
+    0,
+    slots[0]!,
+    world.waves.wave,
+    world.waves.enemiesRemaining,
+    world.waves.ticksUntilNextWave,
+    slots
+  );
   const snapshot = createSnapshot();
   decodeSnapshot(writer.finish(new EnemyHistory(), 0, events).buffer, snapshot, new EnemyHistory());
   return snapshot.events;
@@ -97,7 +109,7 @@ test('a player shoots an enemy until it dies', () => {
   const player = world.players.add(0);
   world.enemies.spawn(player.x + 300, player.y);
 
-  const shotsToKill = monster.maxHealth / BULLET_DAMAGE;
+  const shotsToKill = Math.ceil(monster.maxHealth / BULLET_DAMAGE);
   const ticks = (shotsToKill + 1) * PLAYER_FIRE_INTERVAL_TICKS + 30;
   for (let seq = 1; seq <= ticks; seq++) {
     world.applyInput(0, { seq, buttons: Button.Shoot, aim: 0 });
@@ -115,6 +127,10 @@ test('an enemy walks to the player, hurts it on an interval, and the player resp
   const world = new World(new EventWriter(), seededRandom(3));
   const player = world.players.add(0);
   player.shieldTicks = 0;
+  // Far away and unhurt, so that the game is not over when the player dies.
+  const teammate = world.players.add(1);
+  teammate.x = player.x - 1500;
+  teammate.shieldTicks = Infinity;
   world.enemies.spawn(player.x + 200, player.y);
 
   for (let i = 0; i < 200 && player.health === PLAYER_MAX_HEALTH; i++) world.step();
@@ -169,6 +185,35 @@ test('a player who just appeared cannot be hurt for a moment', () => {
   }
   assert.equal(player.shieldTicks, 0);
   assert.ok(ticksUnhurt > 120 && ticksUnhurt < 300, `hurt after ${ticksUnhurt} ticks`);
+});
+
+test('a shot fires as many bullets as the player has projectiles, and reports each', () => {
+  const events = new EventWriter();
+  const world = new World(events, seededRandom(36));
+  const player = addPlayerAtMapCenter(world, 0);
+  player.powerups[Powerup.Projectiles] = 3;
+  world.step();
+  world.applyInput(0, { seq: 1, buttons: Button.Shoot, aim: 0 });
+
+  assert.equal(world.bullets.count, 4);
+  const spawned = decodeEvents(world, events).filter(
+    event => event.type === EventType.BulletSpawned
+  );
+  assert.equal(new Set(spawned.map(event => event.bulletId)).size, 4);
+});
+
+test('a bullet flies on until it leaves the map', () => {
+  const world = new World(new EventWriter(), seededRandom(35));
+  const player = addPlayerAtMapCenter(world, 0);
+  player.aim = 0;
+  world.bullets.spawn(player, world.tick);
+  const ticksToEdge = Math.ceil((MAP_WIDTH - player.x) / (BULLET_SPEED * TICK_DT));
+
+  for (let i = 0; i < ticksToEdge - 1; i++) world.step();
+  assert.equal(world.bullets.count, 1);
+  world.step();
+  world.step();
+  assert.equal(world.bullets.count, 0);
 });
 
 test('stacked enemies spread apart', () => {
@@ -246,6 +291,35 @@ test('a player who walks over a pickup keeps its powerup, unless it has no use f
   assert.equal(world.pickups.count, 2);
 });
 
+test('a heart heals a hurt player who walks over it, and one who is not hurt leaves it', () => {
+  const world = new World(new EventWriter(), seededRandom(7));
+  const player = world.players.add(0);
+  player.health = 50;
+  world.pickups.spawn(HEART_PICKUP, player.x, player.y);
+  world.step();
+  assert.ok(player.health > 50 && player.health < PLAYER_MAX_HEALTH);
+  assert.equal(world.pickups.count, 0);
+
+  player.health = PLAYER_MAX_HEALTH - 1;
+  world.pickups.spawn(HEART_PICKUP, player.x, player.y);
+  world.step();
+  assert.equal(player.health, PLAYER_MAX_HEALTH, 'never above the most a player can have');
+
+  world.pickups.spawn(HEART_PICKUP, player.x, player.y);
+  world.step();
+  assert.equal(world.pickups.count, 1);
+});
+
+test('killed enemies leave hearts behind now and then', () => {
+  const world = new World(new EventWriter(), seededRandom(9));
+  world.players.add(0);
+  for (let i = 0; i < 200; i++) world.pickups.dropFromEnemy(MAP_WIDTH / 2, MAP_HEIGHT / 2);
+  const hearts = [...world.pickups.type.subarray(0, world.pickups.count)].filter(
+    type => type === HEART_PICKUP
+  );
+  assert.ok(hearts.length > 0, 'no heart after 200 kills');
+});
+
 test('killed enemies leave powerups behind', () => {
   const world = new World(new EventWriter(), seededRandom(8));
   world.players.add(0);
@@ -320,6 +394,67 @@ test('a wave appears around the players, out of their sight, and every enemy id 
   assert.ok(enemies.count >= 20);
   assert.equal(enemies.count, waves.enemiesRemaining);
   assert.equal(new Set(enemies.id.subarray(0, enemies.count)).size, enemies.count);
+});
+
+/** A world whose players cannot be hurt, so that it never stops for a game over. */
+function worldWithImmortals(playerCount: number, seed: number) {
+  const world = new World(new EventWriter(), seededRandom(seed));
+  for (let slot = 0; slot < playerCount; slot++) world.players.add(slot).shieldTicks = Infinity;
+  return world;
+}
+
+test('a new wave comes every three minutes, whether or not the last one is beaten', () => {
+  const world = worldWithImmortals(1, 31);
+  const { waves, enemies } = world;
+  while (waves.wave === 0) world.step();
+  assert.equal(waves.ticksUntilNextWave, 3 * 60 * TICK_RATE);
+
+  for (let i = 1; i < 3 * 60 * TICK_RATE; i++) world.step();
+  assert.equal(waves.wave, 1);
+  assert.ok(enemies.count > 0, 'the first wave is still around');
+  world.step();
+  assert.equal(waves.wave, 2);
+});
+
+test('a wave that the players beat is followed by the next one ten seconds later', () => {
+  const world = worldWithImmortals(1, 34);
+  const { waves, enemies } = world;
+  while (waves.wave === 0 || waves.enemiesRemaining > enemies.count) world.step();
+
+  enemies.health.fill(0);
+  world.step();
+  assert.equal(waves.enemiesRemaining, 0);
+  for (let i = 1; i < 10 * TICK_RATE; i++) world.step();
+  assert.equal(waves.wave, 1);
+  world.step();
+  assert.equal(waves.wave, 2);
+});
+
+test('more players face more enemies with more health, and find as many more powerups', () => {
+  const firstWave = (playerCount: number) => {
+    const world = worldWithImmortals(playerCount, 32);
+    while (world.waves.wave === 0) world.step();
+    const size = world.waves.enemiesRemaining;
+    while (world.enemies.count === 0) world.step();
+    return { size, health: world.enemies.maxHealth[0] };
+  };
+  const alone = firstWave(1);
+  const together = firstWave(2);
+  assert.equal(together.size, alone.size * 2);
+  assert.ok(together.health > alone.health);
+
+  const powerupsAfter = (playerCount: number, kills: number) => {
+    const world = worldWithImmortals(playerCount, 33);
+    for (let i = 0; i < kills; i++) world.pickups.dropFromEnemy(MAP_WIDTH / 2, MAP_HEIGHT / 2);
+    const { type, count } = world.pickups;
+    return [...type.subarray(0, count)].filter(pickup => pickup !== HEART_PICKUP).length;
+  };
+  const powerupsAlone = powerupsAfter(1, 100);
+  const powerupsTogether = powerupsAfter(2, 200);
+  assert.ok(
+    Math.abs(powerupsTogether - 2 * powerupsAlone) <= 1,
+    `${powerupsAlone} and ${powerupsTogether}`
+  );
 });
 
 test('enemies keep appearing around a player who stands in a corner of the map', () => {

@@ -49,6 +49,13 @@ export class Players {
     this.views.clear();
   }
 
+  /** Whether there are players and every one of them is dead, which is when the game is over. */
+  get allDead(): boolean {
+    if (this.views.size === 0) return false;
+    for (const { alive } of this.views.values()) if (alive) return false;
+    return true;
+  }
+
   /** Plays the shooting animation of a player who just fired. */
   shot(slot: number) {
     this.views.get(slot)?.sprite.shoot(this.renderer.time);

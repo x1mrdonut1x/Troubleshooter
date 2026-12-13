@@ -1,11 +1,9 @@
 import {
-  BULLET_LIFETIME_TICKS,
   BULLET_SPEED,
   ENEMY_RADIUS,
   MAP_HEIGHT,
   MAP_WIDTH,
   TICK_DT,
-  TICK_MS,
   blastRadius,
   bulletRadius,
   bulletScale,
@@ -23,7 +21,6 @@ interface BulletView {
   y: number;
   velocityX: number;
   velocityY: number;
-  remainingMs: number;
   rotation: number;
   mine: boolean;
   radius: number;
@@ -34,7 +31,7 @@ interface BulletView {
 
 /**
  * Bullets are cosmetic on the client: the server reports where each one started and what it hit,
- * and in between it flies along its known straight path.
+ * and in between it flies along its known straight path, until it leaves the map.
  */
 export class Bullets {
   private readonly views = new Map<number, BulletView>();
@@ -72,7 +69,6 @@ export class Bullets {
       y: y + velocityY * ageTicks * TICK_DT,
       velocityX,
       velocityY,
-      remainingMs: (BULLET_LIFETIME_TICKS - ageTicks) * TICK_MS,
       rotation,
       mine,
       radius: bulletRadius(blastLevel),
@@ -106,10 +102,9 @@ export class Bullets {
     for (const [id, bullet] of this.views) {
       bullet.x += bullet.velocityX * elapsedSeconds;
       bullet.y += bullet.velocityY * elapsedSeconds;
-      bullet.remainingMs -= elapsedMs;
 
       const outside = bullet.x < 0 || bullet.x > MAP_WIDTH || bullet.y < 0 || bullet.y > MAP_HEIGHT;
-      if (bullet.remainingMs <= 0 || outside) {
+      if (outside) {
         this.remove(id);
       } else if (isTouchingWall(walls, bullet.x, bullet.y, bullet.radius)) {
         // Walls do not move and every client knows them, so whoever fired it, the bullet goes

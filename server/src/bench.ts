@@ -92,7 +92,15 @@ function measure(title: string, build: (world: World) => void) {
       }
 
       for (let slot = 0; slot < MAX_PLAYERS; slot++) {
-        snapshot.begin(world.tick, tick, players.slots[slot]!, world.waves.wave, 0, players.slots);
+        snapshot.begin(
+          world.tick,
+          tick,
+          players.slots[slot]!,
+          world.waves.wave,
+          0,
+          world.waves.ticksUntilNextWave,
+          players.slots
+        );
         for (let i = 0; i < enemies.count; i++) {
           snapshot.addEnemy(
             enemies.id[i],

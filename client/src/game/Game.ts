@@ -6,7 +6,9 @@ import {
   ServerMessage,
   SNAPSHOT_INTERVAL_MS,
   TICK_MS,
-  bulletIdOf,
+  TICK_RATE,
+  forEachBulletOfShot,
+  projectileCount,
   bulletOwnerOf,
   createSnapshot,
   decodeSnapshot,
@@ -16,6 +18,7 @@ import {
   messageTypeOf,
   type GameEvent,
 } from '@troubleshooter/shared';
+import { ProgressSounds, Sounds } from '../audio/Sounds';
 import type { Connection } from '../net/connect';
 import type { Renderer } from '../render/Renderer';
 import type { Hud } from '../ui/Hud';
@@ -35,6 +38,7 @@ const CLOCK_SMOOTHING = 0.05;
 const CLOCK_RESYNC_MS = 500;
 const MAX_TICKS_PER_FRAME = 5;
 const STALLED_FRAME_MS = 250;
+const MUTE_KEY = 'KeyM';
 const DAMAGE_TEXT_OFFSET_Y = -40;
 const MONEY_TEXT_OFFSET_Y = -64;
 
@@ -59,6 +63,8 @@ export class Game {
   private readonly pickups: Pickups;
   private readonly orbs: Orbs;
   private readonly minimap = new Minimap();
+  private readonly sounds = new Sounds();
+  private readonly progressSounds = new ProgressSounds(this.sounds);
   private readonly buildings: Buildings;
 
   private hasSnapshot = false;
@@ -87,6 +93,10 @@ export class Game {
     this.pickups = new Pickups(renderer);
     this.orbs = new Orbs(renderer);
     this.buildings = new Buildings(renderer, this.minimap);
+    window.addEventListener('keydown', event => {
+      if (event.code !== MUTE_KEY || event.repeat) return;
+      hud.log(this.sounds.toggleMuted() ? 'Sound off' : 'Sound on');
+    });
     renderer.onFrame(() => this.frame());
   }
 
@@ -95,6 +105,7 @@ export class Game {
    * given this client another slot, and it resends everything in view anyway.
    */
   attach(connection: Connection) {
+    this.progressSounds.forget();
     this.players.clear();
     this.enemies.clear();
     this.bullets.clear();
@@ -150,9 +161,16 @@ export class Game {
       encodeInputs(this.enemyHistory.latestTick, this.localPlayer.pendingInputs)
     );
     if (fired) {
-      const id = bulletIdOf(this.slot, state.shotSequence);
-      this.bullets.spawn(id, state.x, state.y, aim, 0, true, state.powerups[Powerup.Blast]);
+      const { x, y, shotSequence, powerups } = state;
+      forEachBulletOfShot(
+        this.slot,
+        shotSequence,
+        aim,
+        projectileCount(powerups),
+        (id, bulletAim) => this.bullets.spawn(id, x, y, bulletAim, 0, true, powerups[Powerup.Blast])
+      );
       this.players.shot(this.slot);
+      this.sounds.play('shoot');
     }
   }
 
@@ -164,6 +182,7 @@ export class Game {
     const serverTime = snapshot.tick * TICK_MS;
     this.syncClock(serverTime - now);
     this.players.update(snapshot, serverTime);
+    this.showDeathBanner(snapshot.selfRespawnTicks);
     this.localPlayer.reconcile(
       snapshot,
       this.players.get(this.slot)?.alive ?? false,
@@ -181,14 +200,31 @@ export class Game {
     this.hud.setStatus(
       snapshot.wave,
       snapshot.enemiesRemaining,
-      this.players.get(this.slot)?.health ?? 0,
       this.localPlayer.roundTripMs,
       this.connection?.usesUdp ?? false
     );
+    this.hud.setHealth(this.players.get(this.slot)?.health ?? 0);
     this.hud.setMoney(snapshot.selfMoney);
     this.hud.setXp(snapshot.selfXp);
+    this.hud.setNextWave(Math.ceil(snapshot.ticksUntilNextWave / TICK_RATE));
     this.hud.setPowerups(snapshot.selfPowerups);
+    const self = this.players.get(this.slot);
+    this.progressSounds.update({
+      alive: self?.alive ?? false,
+      health: self?.health ?? 0,
+      xp: snapshot.selfXp,
+      powerups: snapshot.selfPowerups,
+      wave: snapshot.wave,
+      gameOver: this.players.allDead,
+    });
     this.hasSnapshot = true;
+  }
+
+  private showDeathBanner(respawnTicks: number) {
+    if (this.players.allDead) this.hud.showGameOver();
+    else if (this.players.get(this.slot)?.alive === false) {
+      this.hud.showRespawning(Math.ceil(respawnTicks / TICK_RATE));
+    } else this.hud.hideBanner();
   }
 
   private syncClock(offsetSample: number) {
@@ -222,24 +258,26 @@ export class Game {
       if (bullet) this.bullets.impact(event.bulletId, enemy?.x ?? bullet.x, enemy?.y ?? bullet.y);
       if (!enemy) return;
 
-      this.renderer.showText(enemy.x, enemy.y + DAMAGE_TEXT_OFFSET_Y, `${event.damage}`, 'white');
+      this.renderer.showText(enemy.x, enemy.y + DAMAGE_TEXT_OFFSET_Y, `${event.damage}`, 'damage');
+      this.sounds.play(event.killed ? 'kill' : 'hit');
       if (event.killed) {
         this.renderer.showText(
           enemy.x,
           enemy.y + MONEY_TEXT_OFFSET_Y,
           `$${MONEY_PER_KILL}`,
-          'gold'
+          'money'
         );
         this.enemies.kill(event.enemyId);
       }
     } else {
+      if (event.slot === this.slot) this.sounds.play('hurt');
       const player = this.players.get(event.slot);
       if (player) {
         this.renderer.showText(
           player.sprite.container.x,
           player.sprite.container.y + DAMAGE_TEXT_OFFSET_Y * 2,
           `${event.damage}`,
-          'red'
+          'hurt'
         );
       }
     }

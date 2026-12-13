@@ -12,7 +12,6 @@ import {
 import {
   Application,
   Assets,
-  BitmapText,
   Container,
   Rectangle,
   Sprite,
@@ -23,7 +22,8 @@ import {
 import groundUrl from '../assets/background/Ground_Tile_02.png';
 import bulletUrl from '../assets/wizards/fire-wizard/Charge.png';
 import playerUrl from '../assets/player/Player.png';
-import { POWERUP_STYLES } from '../ui/powerupStyles';
+import { drawPixelText } from '../ui/pixelText';
+import { PICKUPS } from '../ui/icons';
 import { loadEnemyLooks, type EnemyLook } from './enemyLooks';
 import { EnemySprite } from './EnemySprite';
 import { sliceFrames } from './frames';
@@ -32,12 +32,12 @@ import { SpritePool } from './SpritePool';
 import {
   BLAST_TEXTURE_RADIUS,
   ORB_TEXTURE_SCALE,
-  PICKUP_TEXTURE_SCALE,
+  WALL_FRAME_SCALE,
   paintBlast,
   paintOrb,
-  paintPickup,
   paintSellMark,
   paintWall,
+  paintWallFrame,
 } from './textures';
 import { WallSprite } from './WallSprite';
 
@@ -56,17 +56,26 @@ const EFFECT_FRAMES_PER_SECOND = 15;
 const PLAYER_TINTS = [0xffffff, 0x9fd0ff, 0xb5ff9f, 0xffe08a];
 
 const MAX_DAMAGE_TEXTS = 64;
-const DAMAGE_TEXT_LIFETIME_MS = 500;
-const DAMAGE_TEXT_RISE = 30;
-const TEXT_TINTS = { white: 0xffffff, red: 0xff4d4d, gold: 0xffd54a };
+// How each kind of floating text looks: its colour, how many world units each of its pixels
+// covers, how long it shows, how far it rises meanwhile, and whether it lands a little off from
+// where it was asked to.
+const TEXT_STYLES = {
+  damage: { color: '#ffffff', pixelSize: 2.5, lifetimeMs: 500, rise: 8, jitter: true },
+  hurt: { color: '#ff4d4d', pixelSize: 2.5, lifetimeMs: 500, rise: 8, jitter: false },
+  money: { color: '#ffd54a', pixelSize: 3, lifetimeMs: 800, rise: 30, jitter: false },
+};
+export type TextStyle = keyof typeof TEXT_STYLES;
+const TEXT_JITTER_X = 16;
+const TEXT_JITTER_Y = 10;
 
 const PICKUP_PULSE = 0.12;
 const PICKUP_PULSES_PER_SECOND = 0.8;
 const ORB_BOB_HEIGHT = 2;
 const ORB_BOBS_PER_SECOND = 1.2;
 
-// The preview is a plain coloured square. A tinted wall looks too much like one that stands.
-const WALL_PREVIEW_ALPHA = 0.5;
+// The preview is the wall itself, see-through, in a frame that tells whether it can be built.
+// Without the frame it looks too much like a wall that stands.
+const WALL_PREVIEW_ALPHA = 0.55;
 const WALL_ALLOWED_TINT = 0x4ade80;
 const WALL_REFUSED_TINT = 0xff4d4d;
 
@@ -87,10 +96,12 @@ interface Blast {
 }
 
 interface DamageText {
-  text: BitmapText;
+  sprite: Sprite;
   x: number;
   y: number;
   ageMs: number;
+  lifetimeMs: number;
+  rise: number;
 }
 
 export class Renderer {
@@ -115,20 +126,22 @@ export class Renderer {
   // Serves every kind of enemy, a sprite takes the anchor of the look it shows.
   private readonly enemyDeathPool = new SpritePool(this.effectLayer, PICKUP_ANCHOR);
   private readonly pickupPool = new SpritePool(this.pickupLayer, PICKUP_ANCHOR);
-  private readonly pickupTextures = POWERUP_STYLES.map(paintPickup);
   private readonly orbPool = new SpritePool(this.orbLayer, PICKUP_ANCHOR);
   private readonly orbTextures = [paintOrb(false), paintOrb(true)];
   private readonly blastPool = new SpritePool(this.effectLayer, PICKUP_ANCHOR);
   private readonly blastTexture = paintBlast();
   private readonly wallTexture = paintWall();
   private readonly freeWalls: WallSprite[] = [];
-  private readonly wallPreview = new Sprite(Texture.WHITE);
+  private readonly wallPreview = new Container();
+  private readonly wallPreviewFrame = new Sprite(paintWallFrame());
   private readonly wallSellMark = new Sprite(paintSellMark());
 
   private readonly effects: Effect[] = [];
   private readonly blasts: Blast[] = [];
   private readonly damageTexts: DamageText[] = [];
   private nextDamageText = 0;
+  // Each text drawn once in pixel glyphs: a game shows the same few numbers over and over.
+  private readonly textTextures = new Map<string, Texture>();
   private animationSeconds = 0;
 
   private constructor(
@@ -137,7 +150,9 @@ export class Renderer {
     private readonly enemyLooks: Record<EnemyKind, EnemyLook>,
     private readonly bulletFlightFrames: Texture[],
     private readonly bulletImpactFrames: Texture[],
-    private readonly playerFrames: PlayerFrames
+    private readonly playerFrames: PlayerFrames,
+    /** Indexed by pickup type. */
+    private readonly pickupTextures: Texture[]
   ) {
     this.world.addChild(
       new TilingSprite({ texture: ground, width: MAP_WIDTH, height: MAP_HEIGHT }),
@@ -155,8 +170,16 @@ export class Renderer {
     );
     app.stage.addChild(this.world);
 
-    this.wallPreview.setSize(BUILD_CELL_SIZE, BUILD_CELL_SIZE);
-    this.wallPreview.alpha = WALL_PREVIEW_ALPHA;
+    const previewedWall = new Sprite(this.wallTexture);
+    previewedWall.anchor.set(0.5);
+    previewedWall.setSize(BUILD_CELL_SIZE, BUILD_CELL_SIZE);
+    previewedWall.alpha = WALL_PREVIEW_ALPHA;
+    this.wallPreviewFrame.anchor.set(0.5);
+    this.wallPreviewFrame.setSize(
+      BUILD_CELL_SIZE * WALL_FRAME_SCALE,
+      BUILD_CELL_SIZE * WALL_FRAME_SCALE
+    );
+    this.wallPreview.addChild(previewedWall, this.wallPreviewFrame);
     this.wallPreview.visible = false;
     this.wallSellMark.anchor.set(0.5);
     this.wallSellMark.setSize(BUILD_CELL_SIZE, BUILD_CELL_SIZE);
@@ -177,8 +200,10 @@ export class Renderer {
     });
     parent.appendChild(app.canvas);
 
-    const [[ground, bullet, player], enemyLooks] = await Promise.all([
-      Promise.all([groundUrl, bulletUrl, playerUrl].map(url => Assets.load<Texture>(url))),
+    const [[ground, bullet, player, pickups], enemyLooks] = await Promise.all([
+      Promise.all(
+        [groundUrl, bulletUrl, playerUrl, PICKUPS.url].map(url => Assets.load<Texture>(url))
+      ),
       loadEnemyLooks(),
     ]);
     const bulletFrames = sliceFrames(bullet, BULLET_FRAME_SIZE);
@@ -194,7 +219,8 @@ export class Renderer {
         run: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.run),
         shoot: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.shoot),
         death: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.death),
-      }
+      },
+      sliceFrames(pickups, PICKUPS.cellSize)
     );
   }
 
@@ -280,10 +306,13 @@ export class Renderer {
     this.freeWalls.push(wall);
   }
 
-  /** A see-through square in the cell the player is aiming at, green where a wall can be built and red where not. */
+  /** A see-through wall in the cell the player is aiming at, framed green where it can be built and red where not. */
   showWallPreview(cell: number, allowed: boolean) {
-    this.wallPreview.position.set(buildCellLeft(cell), buildCellTop(cell));
-    this.wallPreview.tint = allowed ? WALL_ALLOWED_TINT : WALL_REFUSED_TINT;
+    this.wallPreview.position.set(
+      buildCellLeft(cell) + BUILD_CELL_SIZE / 2,
+      buildCellTop(cell) + BUILD_CELL_SIZE / 2
+    );
+    this.wallPreviewFrame.tint = allowed ? WALL_ALLOWED_TINT : WALL_REFUSED_TINT;
     this.wallPreview.visible = true;
     this.wallSellMark.visible = false;
   }
@@ -312,7 +341,7 @@ export class Renderer {
   /** Pickups pulse, each a little out of step with its neighbours, so they stand out on the ground. */
   updatePickup(sprite: Sprite) {
     const phase = (this.animationSeconds * PICKUP_PULSES_PER_SECOND + sprite.x / 100) * Math.PI * 2;
-    sprite.scale.set((1 + PICKUP_PULSE * Math.sin(phase)) / PICKUP_TEXTURE_SCALE);
+    sprite.scale.set(1 + PICKUP_PULSE * Math.sin(phase));
   }
 
   removePickup(sprite: Sprite) {
@@ -382,26 +411,38 @@ export class Renderer {
    * A short text that rises and fades: the damage of a hit, or the money for a kill. Reuses the
    * oldest one once the pool is full, so a burst of hits cannot flood the scene.
    */
-  showText(x: number, y: number, text: string, color: keyof typeof TEXT_TINTS) {
+  showText(x: number, y: number, text: string, styleName: TextStyle) {
+    const style = TEXT_STYLES[styleName];
     let entry = this.damageTexts[this.nextDamageText];
     if (!entry) {
-      const text = new BitmapText({
-        text: '',
-        style: { fontFamily: 'Arial', fontSize: 16, fontWeight: 'bold', fill: 0xffffff },
-      });
-      text.anchor.set(0.5);
-      this.textLayer.addChild(text);
-      entry = { text, x: 0, y: 0, ageMs: 0 };
+      const sprite = new Sprite();
+      sprite.anchor.set(0.5);
+      this.textLayer.addChild(sprite);
+      entry = { sprite, x: 0, y: 0, ageMs: 0, lifetimeMs: 0, rise: 0 };
       this.damageTexts[this.nextDamageText] = entry;
     }
     this.nextDamageText = (this.nextDamageText + 1) % MAX_DAMAGE_TEXTS;
 
-    entry.text.text = text;
-    entry.text.tint = TEXT_TINTS[color];
-    entry.text.visible = true;
-    entry.x = x;
-    entry.y = y;
+    entry.sprite.texture = this.textTexture(text, styleName);
+    entry.sprite.scale.set(style.pixelSize);
+    entry.sprite.visible = true;
+    entry.x = x + (style.jitter ? (Math.random() - 0.5) * 2 * TEXT_JITTER_X : 0);
+    entry.y = y + (style.jitter ? (Math.random() - 0.5) * 2 * TEXT_JITTER_Y : 0);
     entry.ageMs = 0;
+    entry.lifetimeMs = style.lifetimeMs;
+    entry.rise = style.rise;
+  }
+
+  private textTexture(text: string, styleName: TextStyle): Texture {
+    const key = `${styleName}:${text}`;
+    let texture = this.textTextures.get(key);
+    if (!texture) {
+      const canvas = document.createElement('canvas');
+      drawPixelText(canvas, text, TEXT_STYLES[styleName].color, 1);
+      texture = Texture.from(canvas);
+      this.textTextures.set(key, texture);
+    }
+    return texture;
   }
 
   update(elapsedMs: number) {
@@ -439,16 +480,16 @@ export class Renderer {
     }
 
     for (const entry of this.damageTexts) {
-      if (!entry.text.visible) continue;
+      if (!entry.sprite.visible) continue;
 
       entry.ageMs += elapsedMs;
-      const progress = entry.ageMs / DAMAGE_TEXT_LIFETIME_MS;
+      const progress = entry.ageMs / entry.lifetimeMs;
       if (progress >= 1) {
-        entry.text.visible = false;
+        entry.sprite.visible = false;
         continue;
       }
-      entry.text.position.set(entry.x, entry.y - DAMAGE_TEXT_RISE * progress);
-      entry.text.alpha = 1 - progress * progress;
+      entry.sprite.position.set(entry.x, entry.y - entry.rise * progress);
+      entry.sprite.alpha = 1 - progress * progress;
     }
   }
 }

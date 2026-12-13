@@ -1,4 +1,4 @@
-import { stepPlayer, type EventWriter, type PlayerInput } from '@troubleshooter/shared';
+import { TICK_RATE, stepPlayer, type EventWriter, type PlayerInput } from '@troubleshooter/shared';
 import { Buildings } from './Buildings';
 import { Bullets } from './Bullets';
 import { Enemies } from './Enemies';
@@ -8,9 +8,18 @@ import { Pickups } from './Pickups';
 import { Players } from './Players';
 import { Waves } from './Waves';
 
-/** Authoritative simulation of one game: owns the entities and the order they act in each tick. */
+// How long a game that every player died in stands still before it is over.
+const GAME_OVER_TICKS = 3 * TICK_RATE;
+
+/**
+ * Authoritative simulation of one game: owns the entities and the order they act in each tick.
+ * Once every player is dead at the same time the game stands still for a moment and is then
+ * `finished`, for whoever runs it to start a new one.
+ */
 export class World {
   tick = 0;
+  finished = false;
+  private gameOverTicks = 0;
   readonly players: Players;
   readonly buildings = new Buildings();
   readonly routes = new FlowField();
@@ -49,6 +58,11 @@ export class World {
 
   step() {
     this.tick++;
+    if (this.gameOverTicks > 0) {
+      if (--this.gameOverTicks === 0) this.finished = true;
+      return;
+    }
+
     this.players.advance();
     this.waves.advance();
     this.routes.update(this.players, this.buildings);
@@ -59,5 +73,6 @@ export class World {
     this.enemies.removeDead(this.pickups, this.orbs, this.players);
     this.pickups.collect();
     this.orbs.collect();
+    if (this.players.allDead) this.gameOverTicks = GAME_OVER_TICKS;
   }
 }

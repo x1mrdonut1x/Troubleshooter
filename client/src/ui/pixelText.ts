@@ -11,8 +11,23 @@ const GLYPHS: Record<string, string[]> = {
   '8': ['###', '#.#', '###', '#.#', '###'],
   '9': ['###', '#.#', '###', '..#', '###'],
   $: ['..#..', '.####', '#.#..', '.###.', '..#.#', '####.', '..#..'],
+  A: ['###', '#.#', '###', '#.#', '#.#'],
+  E: ['###', '#..', '###', '#..', '###'],
+  G: ['###', '#..', '#.#', '#.#', '###'],
+  I: ['###', '.#.', '.#.', '.#.', '###'],
   L: ['#..', '#..', '#..', '#..', '###'],
+  M: ['#...#', '##.##', '#.#.#', '#...#', '#...#'],
+  N: ['#..#', '##.#', '#.##', '#..#', '#..#'],
+  O: ['###', '#.#', '#.#', '#.#', '###'],
+  P: ['##.', '#.#', '##.', '#..', '#..'],
+  R: ['##.', '#.#', '##.', '#.#', '#.#'],
+  S: ['.##', '#..', '.#.', '..#', '##.'],
+  T: ['###', '.#.', '.#.', '.#.', '.#.'],
   V: ['#.#', '#.#', '#.#', '#.#', '.#.'],
+  W: ['#...#', '#...#', '#.#.#', '##.##', '#...#'],
+  X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
+  ':': ['#', '.', '#'],
+  ' ': ['..'],
 };
 const LINE_HEIGHT = 7;
 const GLYPH_GAP = 1;
@@ -57,7 +72,7 @@ function paintGlyphs(context: CanvasRenderingContext2D, glyphs: string[][], colo
 }
 
 /**
- * Draws digits and dollar signs into a canvas, one canvas pixel per glyph pixel, with a drop
+ * Draws text in the glyphs above into a canvas, one canvas pixel per glyph pixel, with a drop
  * shadow. Shown enlarged with `image-rendering: pixelated`, that gives text made of big square
  * pixels like the sprites, which no font on the player's machine would.
  */

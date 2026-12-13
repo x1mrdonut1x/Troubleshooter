@@ -4,9 +4,9 @@ import type { Players } from '../Players';
 import type { EnemyType } from './EnemyType';
 import { chaseAndHit } from './melee';
 
-/** Walks at the players at a steady pace and hits them. */
+/** Walks at the players at a steady pace and hits them. Frailer than a slime, and comes in greater numbers. */
 export class Monster implements EnemyType {
-  readonly maxHealth = 40;
+  readonly maxHealth = 25;
   readonly damage = 10;
   readonly attackIntervalTicks = TICK_RATE;
   readonly speed = 100;

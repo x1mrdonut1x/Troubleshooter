@@ -129,6 +129,11 @@ export class Players {
     );
   }
 
+  /** Whether there are players and every one of them is dead at the same time. */
+  get allDead(): boolean {
+    return this.count > 0 && this.slots.every(player => !player?.alive);
+  }
+
   /** Whoever held the slot may have left by the time the payment is due, then nobody is paid. */
   pay(slot: number, amount: number) {
     const player = this.slots[slot];

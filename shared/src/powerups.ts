@@ -5,10 +5,12 @@ import {
   PLAYER_SPEED,
 } from './constants';
 
-export const Powerup = { FireRate: 0, Damage: 1, Blast: 2, Speed: 3 } as const;
+export const Powerup = { FireRate: 0, Damage: 1, Blast: 2, Speed: 3, Projectiles: 4 } as const;
 export type Powerup = (typeof Powerup)[keyof typeof Powerup];
 export const POWERUP_TYPES = Object.keys(Powerup).length;
 export const MAX_POWERUP_LEVEL = 8;
+/** The pickup type of a heart, which heals instead of giving a powerup. Every other type is a `Powerup`. */
+export const HEART_PICKUP = POWERUP_TYPES;
 
 const FIRE_INTERVAL_FACTOR_PER_LEVEL = 0.8;
 const DAMAGE_PER_LEVEL = 10;
@@ -30,6 +32,9 @@ export const fireIntervalTicks = (levels: PowerupLevels) =>
 
 export const playerSpeed = (levels: PowerupLevels) =>
   PLAYER_SPEED + levels[Powerup.Speed] * SPEED_PER_LEVEL;
+
+/** How many bullets each shot fires: one, and one more for every level of the powerup. */
+export const projectileCount = (levels: PowerupLevels) => 1 + levels[Powerup.Projectiles];
 
 export const bulletDamage = (levels: PowerupLevels) =>
   BULLET_DAMAGE + levels[Powerup.Damage] * DAMAGE_PER_LEVEL;

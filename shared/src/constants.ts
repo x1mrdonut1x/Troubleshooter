@@ -28,12 +28,11 @@ export const PLAYER_RADIUS = 24;
 export const PLAYER_SPEED = 160;
 export const PLAYER_MAX_HEALTH = 100;
 export const PLAYER_FIRE_INTERVAL_TICKS = 36;
-export const PLAYER_RESPAWN_TICKS = 3 * TICK_RATE;
+export const PLAYER_RESPAWN_TICKS = 10 * TICK_RATE;
 
 export const BULLET_RADIUS = 6;
 export const BULLET_SPEED = 700;
 export const BULLET_DAMAGE = 20;
-export const BULLET_LIFETIME_TICKS = 90;
 
 // Every kind of enemy has a body of this one size. The routes around the walls and the gaps
 // between them are worked out for it.

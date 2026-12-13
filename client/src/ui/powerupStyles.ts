@@ -2,15 +2,15 @@ import { Powerup } from '@troubleshooter/shared';
 
 interface PowerupStyle {
   name: string;
-  letter: string;
   color: string;
 }
 
 const styles: Record<Powerup, PowerupStyle> = {
-  [Powerup.FireRate]: { name: 'Fire rate', letter: 'F', color: '#ffb347' },
-  [Powerup.Damage]: { name: 'Damage', letter: 'D', color: '#ff5d5d' },
-  [Powerup.Blast]: { name: 'Blast', letter: 'B', color: '#c084fc' },
-  [Powerup.Speed]: { name: 'Speed', letter: 'S', color: '#5eead4' },
+  [Powerup.FireRate]: { name: 'Fire rate', color: '#ffb347' },
+  [Powerup.Damage]: { name: 'Damage', color: '#ff5d5d' },
+  [Powerup.Blast]: { name: 'Blast', color: '#c084fc' },
+  [Powerup.Speed]: { name: 'Speed', color: '#5eead4' },
+  [Powerup.Projectiles]: { name: 'Projectiles', color: '#48cf94' },
 };
 
 /** How each powerup looks, on the ground and in the list of what the player has. Indexed by `Powerup`. */

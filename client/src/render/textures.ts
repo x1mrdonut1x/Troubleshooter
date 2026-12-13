@@ -1,8 +1,4 @@
-import { PICKUP_RADIUS } from '@troubleshooter/shared';
 import { Texture } from 'pixi.js';
-
-// Pickups are painted at twice their size and shown at half scale, so they stay sharp when zoomed.
-export const PICKUP_TEXTURE_SCALE = 2;
 
 // A wall is painted pixel by pixel like the sprites, each of its pixels two world units wide.
 const WALL_TEXTURE_SIZE = 16;
@@ -54,6 +50,23 @@ export function paintWall(): Texture {
   return Texture.from(canvas);
 }
 
+/** How much larger than a wall the frame around one is. */
+export const WALL_FRAME_SCALE = (WALL_TEXTURE_SIZE + 2) / WALL_TEXTURE_SIZE;
+
+/** A white outline one wall pixel thick that fits around a wall, to be tinted. */
+export function paintWallFrame(): Texture {
+  const size = WALL_TEXTURE_SIZE + 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, size, size);
+  context.clearRect(1, 1, size - 2, size - 2);
+
+  return Texture.from(canvas);
+}
+
 /** A red cross with a dark edge, pixel by pixel like the wall under it. */
 export function paintSellMark(): Texture {
   const size = SELL_MARK_TEXTURE_SIZE;
@@ -75,86 +88,29 @@ export function paintSellMark(): Texture {
   return Texture.from(canvas);
 }
 
-export function paintPickup({ letter, color }: { letter: string; color: string }): Texture {
-  const radius = PICKUP_RADIUS * PICKUP_TEXTURE_SCALE;
-  const outline = 3 * PICKUP_TEXTURE_SCALE;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = (radius + outline) * 2;
-
-  const context = canvas.getContext('2d')!;
-  context.translate(canvas.width / 2, canvas.height / 2);
-  context.beginPath();
-  context.arc(0, 0, radius, 0, Math.PI * 2);
-  context.fillStyle = color;
-  context.fill();
-  context.lineWidth = outline;
-  context.strokeStyle = '#101014';
-  context.stroke();
-
-  context.font = `bold ${radius * 1.3}px 'Courier New', monospace`;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillStyle = '#101014';
-  context.fillText(letter, 0, radius * 0.08);
-
-  const texture = Texture.from(canvas);
-  texture.source.scaleMode = 'linear';
-  return texture;
-}
-
 // Orbs are painted pixel by pixel and shown at this scale, like the sprites.
 export const ORB_TEXTURE_SCALE = 2;
 const ORB_COLORS = {
-  common: { radius: 3, outline: '#14503c', dark: '#2fa36e', body: '#5fe0a0', light: '#b4ffd8' },
-  rare: { radius: 4, outline: '#0c1a6e', dark: '#1d43c9', body: '#2f6bff', light: '#8db4ff' },
+  common: { radius: 3, outline: '#14503c', fill: '#5fe0a0' },
+  rare: { radius: 4, outline: '#0c1a6e', fill: '#2f6bff' },
 };
-const ORB_SHINE = '#ffffff';
-const ORB_SPARKLE = '#dff0ff';
 
-/** An experience orb: green, or for a rare one larger, deep blue and with a sparkle beside it. */
+/** An experience orb: a plain round dot, green, or for a rare one larger and deep blue. */
 export function paintOrb(rare: boolean): Texture {
-  const { radius, outline, dark, body, light } = rare ? ORB_COLORS.rare : ORB_COLORS.common;
-  const margin = rare ? 3 : 1;
-  const size = (radius + margin) * 2 + 1;
-  const center = radius + margin;
+  const { radius, outline, fill } = rare ? ORB_COLORS.rare : ORB_COLORS.common;
+  const size = radius * 2 + 1;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const context = canvas.getContext('2d')!;
 
   const inside = (x: number, y: number) =>
-    (x - center) ** 2 + (y - center) ** 2 <= radius * radius + radius * 0.8;
+    (x - radius) ** 2 + (y - radius) ** 2 <= radius * radius + radius * 0.8;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       if (!inside(x, y)) continue;
       const edge = !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1);
-      const diagonal = x - center + (y - center);
-      context.fillStyle = edge
-        ? outline
-        : diagonal > radius * 0.6
-          ? dark
-          : diagonal < -radius * 0.4
-            ? light
-            : body;
+      context.fillStyle = edge ? outline : fill;
       context.fillRect(x, y, 1, 1);
-    }
-  }
-
-  const shine = center - Math.ceil(radius / 2);
-  context.fillStyle = ORB_SHINE;
-  context.fillRect(shine, shine, 1, 1);
-  if (rare) {
-    context.fillRect(shine + 1, shine, 1, 1);
-    context.fillStyle = ORB_SPARKLE;
-    const sparkleX = size - 2;
-    const sparkleY = 1;
-    for (const [dx, dy] of [
-      [0, 0],
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ]) {
-      context.fillRect(sparkleX + dx, sparkleY + dy, 1, 1);
     }
   }
   return Texture.from(canvas);

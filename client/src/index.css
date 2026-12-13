@@ -18,6 +18,9 @@ body {
 #build-hint,
 #money,
 #level,
+#banner,
+#next-wave,
+#health,
 #minimap,
 #loading {
   position: absolute;
@@ -27,7 +30,7 @@ body {
 }
 
 #hud {
-  top: 10px;
+  top: 92px;
   right: 10px;
   text-align: right;
   white-space: pre;
@@ -45,6 +48,12 @@ body {
   bottom: 10px;
   font-weight: bold;
   text-shadow: 0 0 3px black;
+}
+
+#powerups .powerup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 #build-hint {
@@ -66,6 +75,35 @@ body {
   top: 84px;
   left: 50%;
   transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+
+#banner {
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  image-rendering: pixelated;
+}
+
+#banner[hidden] {
+  display: none;
+}
+
+#next-wave {
+  top: 12px;
+  right: 10px;
+  image-rendering: pixelated;
+}
+
+#health {
+  top: 48px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#health canvas {
   image-rendering: pixelated;
 }
 

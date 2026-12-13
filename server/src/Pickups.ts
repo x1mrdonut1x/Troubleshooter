@@ -1,7 +1,9 @@
 import {
+  HEART_PICKUP,
   MAX_PICKUPS,
   MAX_POWERUP_LEVEL,
   PICKUP_RADIUS,
+  PLAYER_MAX_HEALTH,
   PLAYER_RADIUS,
   POWERUP_TYPES,
   TICK_RATE,
@@ -13,11 +15,14 @@ import type { Players } from './Players';
 const KILLS_PER_DROP = 8;
 const KILLS_PER_DROP_GROWTH = 3;
 const LIFETIME_TICKS = 30 * TICK_RATE;
+// Any killed enemy may leave a heart behind, which gives back this much health.
+const HEART_DROP_CHANCE = 0.04;
+const HEART_HEALTH = 25;
 const REACH = PLAYER_RADIUS + PICKUP_RADIUS;
 
 /**
- * Powerups lying on the ground: killed enemies leave them behind, and the first player to walk
- * over one keeps it. One that nobody wants disappears after a while.
+ * Powerups and hearts lying on the ground: killed enemies leave them behind, and the first player
+ * to walk over one keeps it. One that nobody wants disappears after a while.
  */
 export class Pickups {
   count = 0;
@@ -47,8 +52,12 @@ export class Pickups {
     this.changed = true;
   }
 
-  /** Counts a kill, and leaves a random powerup where the enemy died when a drop is due. */
+  /**
+   * Counts a kill, and leaves a random powerup where the enemy died when a drop is due. A heart
+   * may come with it or without it.
+   */
   dropFromEnemy(x: number, y: number) {
+    if (this.random() < HEART_DROP_CHANCE) this.spawn(HEART_PICKUP, x, y);
     if (--this.killsUntilDrop > 0) return;
 
     this.drops++;
@@ -63,18 +72,28 @@ export class Pickups {
     }
   }
 
-  /** A player who already has all there is of a powerup leaves it for the others. */
+  /**
+   * A player who already has all there is of a powerup leaves it for the others, and one who is
+   * not hurt leaves a heart.
+   */
   private giveToPlayerInReach(index: number): boolean {
     const type = this.type[index];
+    const heart = type === HEART_PICKUP;
 
     for (const player of this.players.slots) {
-      if (!player?.alive || player.powerups[type] === MAX_POWERUP_LEVEL) continue;
+      if (!player?.alive) continue;
+      if (
+        heart ? player.health >= PLAYER_MAX_HEALTH : player.powerups[type] === MAX_POWERUP_LEVEL
+      ) {
+        continue;
+      }
 
       const dx = player.x - this.x[index];
       const dy = player.y - this.y[index];
       if (dx * dx + dy * dy > REACH * REACH) continue;
 
-      player.powerups[type]++;
+      if (heart) player.health = Math.min(PLAYER_MAX_HEALTH, player.health + HEART_HEALTH);
+      else player.powerups[type]++;
       return true;
     }
     return false;

@@ -4,6 +4,11 @@ import {
   BUILD_CELLS,
   BUILD_CELL_SIZE,
   Button,
+  bulletIdOf,
+  bulletOwnerOf,
+  decodeAim,
+  encodeAim,
+  forEachBulletOfShot,
   ClientMessage,
   ENEMY_MAP_CELL_SIZE,
   ENEMY_MAP_COLUMNS,
@@ -155,6 +160,35 @@ test('fire rate is limited by the cooldown', () => {
   }
   assert.equal(shots, 3);
   assert.equal(player.shotSequence, 3);
+});
+
+test('more projectiles fire more bullets per shot, not more shots, each its own id, fanned around the aim', () => {
+  const player = newPlayer();
+  player.powerups[Powerup.Projectiles] = 2;
+  let shots = 0;
+  for (let seq = 1; seq <= PLAYER_FIRE_INTERVAL_TICKS * 3; seq++) {
+    if (stepPlayer(player, { seq, buttons: Button.Shoot, aim: 0 }, noWalls)) shots++;
+  }
+  assert.equal(shots, 3);
+  assert.equal(player.shotSequence, 9);
+
+  const bullets: [number, number][] = [];
+  const aim = encodeAim(Math.PI - 0.01);
+  forEachBulletOfShot(2, player.shotSequence, aim, 3, (id, bulletAim) =>
+    bullets.push([id, bulletAim])
+  );
+  assert.deepEqual(
+    bullets.map(([id]) => id),
+    [bulletIdOf(2, 7), bulletIdOf(2, 8), bulletIdOf(2, 9)]
+  );
+  assert.ok(bullets.every(([id]) => bulletOwnerOf(id) === 2));
+  const angles = bullets.map(([, bulletAim]) => decodeAim(bulletAim));
+  assert.ok(
+    Math.abs(angles[1] - decodeAim(aim)) < 1e-3,
+    'the middle one goes where the player aims'
+  );
+  assert.ok(angles[0] < angles[1], 'one fans out to one side');
+  assert.ok(angles[2] < 0, 'past the half turn the aim wraps around instead of overflowing');
 });
 
 test('powerups make a player walk faster and fire more often', () => {
@@ -311,10 +345,11 @@ test('snapshot survives an encode and decode round trip', () => {
     shieldTicks: 5,
     money: 1234,
     xp: 123456,
+    respawnTicks: 345,
   };
-  self.powerups.set([1, 2, 3, 4]);
+  self.powerups.set([1, 2, 3, 4, 5]);
   const writer = new SnapshotWriter();
-  writer.begin(42, 99, self, 3, 250, [undefined, self]);
+  writer.begin(42, 99, self, 3, 250, 7200, [undefined, self]);
   writer.addEnemy(7, 1024.5, 2048.75, 0.5, EnemyKind.Slime);
   writer.addEnemy(65535, 0, 16383.75, 1, EnemyKind.Monster);
 
@@ -325,9 +360,11 @@ test('snapshot survives an encode and decode round trip', () => {
   assert.equal(snapshot.tick, 42);
   assert.equal(snapshot.ackSeq, 99);
   assert.equal(snapshot.selfX, 500);
-  assert.deepEqual([...snapshot.selfPowerups], [1, 2, 3, 4]);
+  assert.deepEqual([...snapshot.selfPowerups], [1, 2, 3, 4, 5]);
   assert.equal(snapshot.selfMoney, 1234);
   assert.equal(snapshot.selfXp, 123456);
+  assert.equal(snapshot.selfRespawnTicks, 345);
+  assert.equal(snapshot.ticksUntilNextWave, 7200);
   assert.equal(snapshot.wave, 3);
   assert.equal(snapshot.enemiesRemaining, 250);
   assert.equal(snapshot.playerCount, 1);
@@ -371,7 +408,16 @@ function replicateOverLossyLink(lossRate: number): number {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const quarter = (limit: number) => Math.floor(random() * limit * 4) / 4;
 
-  const self = { ...newPlayer(), slot: 0, health: 200, aim: 0, shieldTicks: 0, money: 0, xp: 0 };
+  const self = {
+    ...newPlayer(),
+    slot: 0,
+    health: 200,
+    aim: 0,
+    shieldTicks: 0,
+    money: 0,
+    xp: 0,
+    respawnTicks: 0,
+  };
   const events = new EventWriter();
   const writer = new SnapshotWriter();
   const serverHistory = new EnemyHistory();
@@ -406,7 +452,7 @@ function replicateOverLossyLink(lossRate: number): number {
       });
     }
 
-    writer.begin(round * 3, 0, self, 1, enemies.size, [self]);
+    writer.begin(round * 3, 0, self, 1, enemies.size, 0, [self]);
     for (const [id, enemy] of enemies) {
       writer.addEnemy(
         id,
@@ -461,7 +507,16 @@ test('snapshots stay correct when a third of them and of the acknowledgements ar
 });
 
 test('a client that acknowledges nothing for too long is sent everything again', () => {
-  const self = { ...newPlayer(), slot: 0, health: 200, aim: 0, shieldTicks: 0, money: 0, xp: 0 };
+  const self = {
+    ...newPlayer(),
+    slot: 0,
+    health: 200,
+    aim: 0,
+    shieldTicks: 0,
+    money: 0,
+    xp: 0,
+    respawnTicks: 0,
+  };
   const events = new EventWriter();
   const writer = new SnapshotWriter();
   const serverHistory = new EnemyHistory();
@@ -469,7 +524,7 @@ test('a client that acknowledges nothing for too long is sent everything again',
   const snapshot = createSnapshot();
 
   const send = (tick: number, ackedTick: number) => {
-    writer.begin(tick, 0, self, 1, 1, [self]);
+    writer.begin(tick, 0, self, 1, 1, 0, [self]);
     writer.addEnemy(7, 100, tick, 1, EnemyKind.Monster);
     return writer.finish(serverHistory, ackedTick, events);
   };
