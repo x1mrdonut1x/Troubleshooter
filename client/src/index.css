@@ -2,39 +2,88 @@ html,
 body {
   margin: 0;
   padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #101014;
+  font-family: 'Courier New', monospace;
 }
 
-html {
-  height: 100%;
+#game-container canvas {
+  display: block;
 }
-body {
-  min-height: 100%;
-  overflow: hidden;
+
+#hud,
+#game-logs,
+#powerups,
+#build-hint,
+#money,
+#level,
+#minimap,
+#loading {
+  position: absolute;
+  color: white;
+  pointer-events: none;
+  user-select: none;
+}
+
+#hud {
+  top: 10px;
+  right: 10px;
+  text-align: right;
+  white-space: pre;
+  text-shadow: 0 0 3px black;
 }
 
 #game-logs {
-  position: absolute;
   top: 10px;
   left: 10px;
-  font-size: .9rem;
+  font-size: 0.9rem;
 }
 
-#loading {
-  position: absolute;
-  top: 50%;
+#powerups {
+  left: 10px;
+  bottom: 10px;
+  font-weight: bold;
+  text-shadow: 0 0 3px black;
+}
+
+#build-hint {
   left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 2.5rem;
-  color: white;
-  pointer-events: none;
-  font-family: "Courier New";
+  bottom: 10px;
+  transform: translateX(-50%);
+  font-size: 0.9rem;
+  text-shadow: 0 0 3px black;
 }
 
-#game-logs .text {
-  color: white;
+#money {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+
+#level {
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+
+#minimap {
+  right: 10px;
+  bottom: 10px;
+  background: rgba(16, 16, 20, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.5);
 }
 
 #game-logs .time {
   color: cyan;
   margin-right: 8px;
+}
+
+#loading {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 2.5rem;
 }

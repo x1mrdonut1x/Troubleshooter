@@ -1,16 +1,9 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": "./",
-    "paths": {
-      "@/*": ["src/*"]
-    },
-    "target": "esnext",
-    "module": "esnext",
-    "lib": ["esnext", "DOM", "scripthost"],
-    "useDefineForClassFields": true,
-    "noEmit": true
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "useDefineForClassFields": true
   },
-  "include": ["src/**/*.ts", "../shared/**/*.ts", "../engine/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": ["src/**/*.ts", "vite.config.ts"]
 }

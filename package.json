@@ -4,20 +4,27 @@
   "description": "",
   "private": true,
   "workspaces": [
-    "client",
-    "server"
+    "shared",
+    "server",
+    "client"
   ],
   "scripts": {
-    "start:server": "nodemon server/index.ts",
-    "start:client": "vite ./client",
-    "start": "yarn build:client && yarn start:server",
-    "build:client": "tsc && vite build"
+    "dev:server": "yarn workspace troubleshooter-server dev",
+    "dev:client": "yarn workspace troubleshooter-client dev",
+    "build": "yarn workspace troubleshooter-client build",
+    "start": "yarn workspace troubleshooter-server start",
+    "typecheck": "tsc -p shared && tsc -p server && tsc -p client",
+    "test": "tsx --test \"shared/src/*.test.ts\" \"server/src/*.test.ts\"",
+    "bench": "tsx server/src/bench.ts",
+    "loadtest": "tsx server/src/loadtest.ts",
+    "lint": "eslint ."
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "^5.52.0",
-    "@typescript-eslint/parser": "^5.52.0",
-    "eslint": "^8.34.0",
-    "prettier": "^2.8.4",
-    "typescript": "^4.9.5"
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
   }
 }

@@ -1,0 +1,66 @@
+import { Sprite, Texture, type Container } from 'pixi.js';
+import type { EnemyLook } from './enemyLooks';
+
+const HEALTH_BAR_WIDTH = 32;
+const HEALTH_BAR_HEIGHT = 4;
+const HEALTH_BAR_OFFSET_Y = -42;
+
+/** An enemy and the health bar that shows above it once it is hurt. */
+export class EnemySprite {
+  readonly body = new Sprite();
+  /** Where the enemy stands, the body is drawn higher while it jumps. */
+  groundY = 0;
+  private readonly healthBackground = new Sprite(Texture.WHITE);
+  private readonly healthFill = new Sprite(Texture.WHITE);
+
+  constructor(
+    bodyLayer: Container,
+    healthLayer: Container,
+    public look: EnemyLook
+  ) {
+    this.healthBackground.tint = 0x000000;
+    this.healthBackground.alpha = 0.6;
+    this.healthBackground.setSize(HEALTH_BAR_WIDTH + 2, HEALTH_BAR_HEIGHT + 2);
+    this.healthFill.tint = 0xff4d4d;
+
+    bodyLayer.addChild(this.body);
+    healthLayer.addChild(this.healthBackground, this.healthFill);
+  }
+
+  show(look: EnemyLook) {
+    this.look = look;
+    this.body.anchor.copyFrom(look.anchor);
+    this.body.scale.set(look.scale);
+    this.body.visible = true;
+  }
+
+  hide() {
+    this.body.visible = false;
+    this.healthBackground.visible = false;
+    this.healthFill.visible = false;
+  }
+
+  /**
+   * `health` is how much of its health the enemy has left, from 0 to 1, and `lift` how far above
+   * the ground it is drawn. Every kind's sheet faces left, the body is mirrored to walk right.
+   */
+  update(texture: Texture, x: number, y: number, health: number, lift: number) {
+    const { body, healthBackground, healthFill, look } = this;
+    if (x < body.x - 0.05) body.scale.x = look.scale;
+    else if (x > body.x + 0.05) body.scale.x = -look.scale;
+    body.position.set(x, y - lift);
+    body.texture = texture;
+    this.groundY = y;
+
+    const hurt = health < 1;
+    healthBackground.visible = hurt;
+    healthFill.visible = hurt;
+    if (!hurt) return;
+
+    const left = x - HEALTH_BAR_WIDTH / 2;
+    const top = y - lift + HEALTH_BAR_OFFSET_Y;
+    healthBackground.position.set(left - 1, top - 1);
+    healthFill.position.set(left, top);
+    healthFill.setSize(health * HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT);
+  }
+}
