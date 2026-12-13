@@ -2,8 +2,10 @@ import { CloseCode, joinUrl } from '@troubleshooter/shared';
 import { Game } from './game/Game';
 import { Input } from './game/Input';
 import { connect } from './net/connect';
+import { fetchScores } from './net/scores';
 import { Renderer } from './render/Renderer';
 import { Hud } from './ui/Hud';
+import { askPlayerName } from './ui/NamePrompt';
 
 const DEFAULT_SERVER_PORT = 3000;
 const RETRY_DELAY_MS = 500;
@@ -26,7 +28,9 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function start() {
   const hud = new Hud();
   const renderer = await Renderer.create(document.getElementById('game-container')!);
-  const game = new Game(renderer, new Input(renderer.canvas), hud);
+  const game = new Game(renderer, new Input(renderer.canvas), hud, () =>
+    fetchScores(serverUrl().replace(/^ws/, 'http'))
+  );
 
   // ?lag=80&jitter=20&loss=5 delays traffic by 80 to 100 ms each way and drops 5% of the UDP
   // packets, to try the game on a bad network.
@@ -40,10 +44,12 @@ async function start() {
   let session: string | undefined;
   let retryDelay = RETRY_DELAY_MS;
 
+  hud.showMessage('');
+  const name = await askPlayerName();
   hud.showMessage('Waiting for server...');
   for (;;) {
     let connected = false;
-    const url = joinUrl(serverUrl(), room, session);
+    const url = joinUrl(serverUrl(), room, session, name);
     const closeCode = await connect(url, network, connection => {
       connected = true;
       if (connection.room !== room) {

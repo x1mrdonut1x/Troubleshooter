@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Room } from './Room';
+import { Scoreboard } from './Scoreboard';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const MAX_CATCH_UP_MS = 250;
@@ -21,6 +22,7 @@ const SHUTDOWN_TIMEOUT_MS = 1000;
 const CLOSE_GOING_AWAY = 1001;
 
 const rooms = new Map<string, Room>();
+const scoreboard = new Scoreboard();
 
 /** A valid requested code names the room to join or create, anything else means any room with space. */
 function findRoom(requestedCode: string | null): Room | undefined {
@@ -37,12 +39,22 @@ function findRoom(requestedCode: string | null): Room | undefined {
 
   if (rooms.size >= MAX_ROOMS) return undefined;
 
-  const room = new Room(code);
+  const room = new Room(code, scoreboard);
   rooms.set(code, room);
   return room;
 }
 
-const httpServer = createServer((_request, response) => {
+// The client is served from another origin, so the scores are readable from anywhere.
+const httpServer = createServer((request, response) => {
+  if (request.method === 'GET' && request.url === '/scores') {
+    response
+      .writeHead(200, {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+      })
+      .end(JSON.stringify(scoreboard.best));
+    return;
+  }
   response.writeHead(200).end();
 });
 
@@ -68,7 +80,11 @@ socketServer.on('connection', (socket, request) => {
   }
 
   const session = query.get('session');
-  room.join(socket, session !== null && SESSION_TOKEN_PATTERN.test(session) ? session : undefined);
+  room.join(
+    socket,
+    session !== null && SESSION_TOKEN_PATTERN.test(session) ? session : undefined,
+    query.get('name') ?? undefined
+  );
 });
 
 // Fixed timestep with an accumulator: timers fire late and unevenly, the simulation must not.

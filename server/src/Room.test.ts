@@ -32,6 +32,7 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { Room } from './Room';
+import { Scoreboard } from './Scoreboard';
 
 const CLOSE_ABNORMAL = 1006;
 const CLOSE_GOING_AWAY = 1001;
@@ -86,9 +87,9 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-function join(room: Room, session?: string) {
+function join(room: Room, session?: string, name?: string) {
   const socket = new FakeSocket();
-  room.join(socket as unknown as WebSocket, session);
+  room.join(socket as unknown as WebSocket, session, name);
   return socket;
 }
 
@@ -107,6 +108,38 @@ test('a room hands out its slots and turns the next player away', () => {
   assert.equal(sockets[0].welcome.room, 'lobby');
   assert.ok(room.isFull);
   assert.equal(join(room).closeCode, CloseCode.RoomFull);
+});
+
+test("a game is recorded once, with every player's name and the wave reached, when everyone dies", () => {
+  const scoreboard = new Scoreboard();
+  const room = new Room('lobby', scoreboard);
+  join(room, undefined, 'ann');
+  join(room, undefined, '<<');
+  tick(room, 4);
+
+  const { players } = room['world'];
+  for (const player of players.slots) {
+    if (!player) continue;
+    player.shieldTicks = 0;
+    players.damage(player, PLAYER_MAX_HEALTH);
+  }
+  tick(room, 1);
+
+  assert.deepEqual(scoreboard.best, [{ names: ['ANN', 'PLAYER 2'], wave: 1 }]);
+  tick(room, 2);
+  assert.equal(scoreboard.best.length, 1);
+});
+
+test('the scoreboard lists the best wave first, the newest first among equal waves', () => {
+  const scoreboard = new Scoreboard();
+  scoreboard.record({ names: ['A'], wave: 2 });
+  scoreboard.record({ names: ['B'], wave: 5 });
+  scoreboard.record({ names: ['C'], wave: 2 });
+
+  assert.deepEqual(
+    scoreboard.best.map(score => score.names[0]),
+    ['B', 'C', 'A']
+  );
 });
 
 test('a joining player is told at once which pickups lie on the ground', () => {
@@ -263,14 +296,14 @@ test('once every player is dead the game stands still for a moment and then star
   world.players.damage(one!, PLAYER_MAX_HEALTH);
   tick(room, 0.1);
   world.players.damage(two!, PLAYER_MAX_HEALTH);
-  tick(room, 2);
+  tick(room, 8);
   assert.equal(room['world'], world);
   assert.ok(!one!.alive && !two!.alive, 'nobody comes back while the game is over');
 
   const tickBefore = world.tick;
   const wallMessages = () => first.sent.filter(message => message[0] === ServerMessage.Walls);
   const wallMessagesBefore = wallMessages().length;
-  tick(room, 1.5);
+  tick(room, 2.5);
 
   const next = room['world'];
   assert.notEqual(next, world);

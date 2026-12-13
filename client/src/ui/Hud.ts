@@ -1,10 +1,12 @@
 import { WALL_COST, WALL_SELL_PRICE, levelOf } from '@troubleshooter/shared';
 import { HEART_ICON, ICONS, PICKUPS, sheetElement } from './icons';
-import { drawLevelBar, drawPixelText } from './pixelText';
+import { drawLevelBar, drawPixelText, pixelTextCanvas } from './pixelText';
 import { POWERUP_STYLES } from './powerupStyles';
+import { ScoreTable } from './ScoreTable';
 
 const MAX_LOG_ENTRIES = 10;
 const REFRESH_INTERVAL_MS = 250;
+const TEXT_COLOR = '#f2f2f2';
 const MONEY_COLOR = '#ffd54a';
 const MONEY_PIXEL_SIZE = 8;
 const LEVEL_COLOR = '#4a9dff';
@@ -12,31 +14,42 @@ const LEVEL_HIGHLIGHT = '#a8d4ff';
 const LEVEL_PIXEL_SIZE = 5;
 const GAME_OVER_COLOR = '#ff4d4d';
 const GAME_OVER_PIXEL_SIZE = 12;
-const RESPAWN_COLOR = '#f2f2f2';
 // Smaller than game over, the longer text would not fit across a small window otherwise.
 const RESPAWN_PIXEL_SIZE = 8;
-const NEXT_WAVE_COLOR = '#f2f2f2';
+const COUNTDOWN_COLOR = '#ffd54a';
+const COUNTDOWN_PIXEL_SIZE = 8;
+// The countdown shows only in this many last seconds before a wave.
+const COUNTDOWN_SECONDS = 5;
 const NEXT_WAVE_PIXEL_SIZE = 4;
-const HEALTH_COLOR = '#f2f2f2';
 const HEALTH_PIXEL_SIZE = 4;
+const MESSAGE_PIXEL_SIZE = 5;
+const STATUS_PIXEL_SIZE = 3;
+const SMALL_PIXEL_SIZE = 2;
+const LOG_TIME_COLOR = '#00ffff';
+// Wave, enemies, ping and frame rate.
+const STATUS_LINES = 4;
 const ICON_PIXEL_SIZE = 2;
 // The pickup sheet is drawn with its pixels doubled already.
 const PICKUP_PIXEL_SIZE = 1;
 
 export class Hud {
+  readonly scores = new ScoreTable();
   private readonly status = document.getElementById('hud')!;
   private readonly logs = document.getElementById('game-logs')!;
-  private readonly message = document.getElementById('loading')!;
+  private readonly message = document.getElementById('loading') as HTMLCanvasElement;
   private readonly money = document.getElementById('money') as HTMLCanvasElement;
   private readonly level = document.getElementById('level') as HTMLCanvasElement;
   private readonly banner = document.getElementById('banner') as HTMLCanvasElement;
   private readonly nextWave = document.getElementById('next-wave') as HTMLCanvasElement;
+  private readonly waveCountdown = document.getElementById('wave-countdown') as HTMLCanvasElement;
   private readonly health = document.createElement('canvas');
+  private readonly statusLines = Array.from({ length: STATUS_LINES }, () =>
+    this.status.appendChild(pixelTextCanvas('', TEXT_COLOR, STATUS_PIXEL_SIZE))
+  );
   private readonly powerupLabels = POWERUP_STYLES.map(({ color }, type) => {
     const row = document.createElement('div');
-    const label = document.createElement('span');
+    const label = pixelTextCanvas('', color, SMALL_PIXEL_SIZE);
     row.className = 'powerup';
-    row.style.color = color;
     row.append(sheetElement(PICKUPS, type, PICKUP_PIXEL_SIZE), label);
     document.getElementById('powerups')!.append(row);
     return label;
@@ -47,8 +60,9 @@ export class Hud {
   private shownHealth = -1;
   private shownBanner = '';
   private shownNextWave = '';
+  private shownCountdown: number | undefined;
 
-  private statusText = '';
+  private statusText: string[] = [];
   private frames = 0;
   private framesPerSecond = 0;
   private lastRefresh = performance.now();
@@ -57,19 +71,31 @@ export class Hud {
     document
       .getElementById('health')!
       .append(sheetElement(ICONS, HEART_ICON, ICON_PIXEL_SIZE), this.health);
-    document.getElementById('build-hint')!.textContent =
-      `Hold right mouse button, click left: build a wall for $${WALL_COST}, ` +
-      `or sell one for $${WALL_SELL_PRICE}. M: sound on or off`;
+    document
+      .getElementById('build-hint')!
+      .append(
+        pixelTextCanvas(
+          `Hold right mouse button, click left: build a wall for $${WALL_COST}, ` +
+            `or sell one for $${WALL_SELL_PRICE}. M: sound on or off`,
+          TEXT_COLOR,
+          SMALL_PIXEL_SIZE
+        )
+      );
+    this.showMessage('Loading...');
   }
 
+  /** The large message in the middle of the screen while there is no game, hidden for an empty text. */
   showMessage(text: string) {
-    this.message.textContent = text;
+    this.message.hidden = text === '';
+    drawPixelText(this.message, text, TEXT_COLOR, MESSAGE_PIXEL_SIZE);
   }
 
   setStatus(wave: number, enemiesRemaining: number, roundTripMs: number, usesUdp: boolean) {
-    this.statusText =
-      `Wave ${wave}\nEnemies ${enemiesRemaining}\n` +
-      `Ping ${Math.round(roundTripMs)} ms ${usesUdp ? 'UDP' : 'TCP'}`;
+    this.statusText = [
+      `Wave ${wave}`,
+      `Enemies ${enemiesRemaining}`,
+      `Ping ${Math.round(roundTripMs)} ms ${usesUdp ? 'UDP' : 'TCP'}`,
+    ];
   }
 
   /** The player's health beside a heart, at the top right under the wave countdown. */
@@ -77,7 +103,7 @@ export class Hud {
     if (health === this.shownHealth) return;
 
     this.shownHealth = health;
-    drawPixelText(this.health, `${health}`, HEALTH_COLOR, HEALTH_PIXEL_SIZE);
+    drawPixelText(this.health, `${health}`, TEXT_COLOR, HEALTH_PIXEL_SIZE);
   }
 
   /** The player's money, large at the top of the screen. */
@@ -95,7 +121,7 @@ export class Hud {
 
   /** Shown while the player is dead and the others play on, counting down to its return. */
   showRespawning(seconds: number) {
-    this.showBanner(`RESPAWNING IN ${seconds}`, RESPAWN_COLOR, RESPAWN_PIXEL_SIZE);
+    this.showBanner(`RESPAWNING IN ${seconds}`, TEXT_COLOR, RESPAWN_PIXEL_SIZE);
   }
 
   hideBanner() {
@@ -108,7 +134,28 @@ export class Hud {
     if (text === this.shownNextWave) return;
 
     this.shownNextWave = text;
-    drawPixelText(this.nextWave, text, NEXT_WAVE_COLOR, NEXT_WAVE_PIXEL_SIZE);
+    drawPixelText(this.nextWave, text, TEXT_COLOR, NEXT_WAVE_PIXEL_SIZE);
+  }
+
+  /**
+   * Warns of the next wave above the middle of the screen in its last few seconds. Hidden
+   * otherwise, and for `undefined`.
+   */
+  setWaveCountdown(seconds: number | undefined) {
+    const shown =
+      seconds !== undefined && seconds > 0 && seconds <= COUNTDOWN_SECONDS ? seconds : undefined;
+    if (shown === this.shownCountdown) return;
+
+    this.shownCountdown = shown;
+    this.waveCountdown.hidden = shown === undefined;
+    if (shown !== undefined) {
+      drawPixelText(
+        this.waveCountdown,
+        `WAVE BEGINS IN ${shown}`,
+        COUNTDOWN_COLOR,
+        COUNTDOWN_PIXEL_SIZE
+      );
+    }
   }
 
   /** The large message in the middle of the screen, hidden for an empty text. */
@@ -131,13 +178,13 @@ export class Hud {
 
   /** Shows how many of each powerup the player has, and announces the ones that just went up. */
   setPowerups(levels: Uint8Array) {
-    POWERUP_STYLES.forEach(({ name }, type) => {
+    POWERUP_STYLES.forEach(({ name, color }, type) => {
       const level = levels[type];
       const shown = this.shownPowerups[type];
       if (level === shown) return;
 
       this.shownPowerups[type] = level;
-      this.powerupLabels[type].textContent = `${name} ${level}`;
+      drawPixelText(this.powerupLabels[type], `${name} ${level}`, color, SMALL_PIXEL_SIZE);
       if (shown !== undefined && level > shown) this.log(`${name} is now level ${level}`);
     });
   }
@@ -150,16 +197,18 @@ export class Hud {
     this.framesPerSecond = Math.round((this.frames * 1000) / elapsedMs);
     this.frames = 0;
     this.lastRefresh = now;
-    this.status.textContent = `${this.statusText}\n${this.framesPerSecond} FPS`;
+    [...this.statusText, `${this.framesPerSecond} FPS`].forEach((line, index) =>
+      drawPixelText(this.statusLines[index], line, TEXT_COLOR, STATUS_PIXEL_SIZE)
+    );
   }
 
   log(text: string) {
-    const time = document.createElement('span');
-    time.className = 'time';
-    time.textContent = `[${new Date().toLocaleTimeString()}]`;
-
     const entry = document.createElement('div');
-    entry.append(time, text);
+    entry.className = 'entry';
+    entry.append(
+      pixelTextCanvas(`[${new Date().toLocaleTimeString()}]`, LOG_TIME_COLOR, SMALL_PIXEL_SIZE),
+      pixelTextCanvas(text, TEXT_COLOR, SMALL_PIXEL_SIZE)
+    );
     this.logs.append(entry);
 
     if (this.logs.childElementCount > MAX_LOG_ENTRIES) this.logs.firstElementChild?.remove();

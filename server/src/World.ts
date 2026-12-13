@@ -9,7 +9,7 @@ import { Players } from './Players';
 import { Waves } from './Waves';
 
 // How long a game that every player died in stands still before it is over.
-const GAME_OVER_TICKS = 3 * TICK_RATE;
+const GAME_OVER_TICKS = 10 * TICK_RATE;
 
 /**
  * Authoritative simulation of one game: owns the entities and the order they act in each tick.
@@ -28,6 +28,11 @@ export class World {
   readonly pickups: Pickups;
   readonly orbs: Orbs;
   readonly waves: Waves;
+
+  /** From the tick every player died until the game is `finished`. */
+  get gameOver() {
+    return this.gameOverTicks > 0 || this.finished;
+  }
 
   constructor(events: EventWriter, random: () => number = Math.random) {
     this.players = new Players(events, random, this.buildings);

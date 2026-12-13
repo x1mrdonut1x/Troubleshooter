@@ -17,6 +17,7 @@ import {
   encodeWallRequest,
   messageTypeOf,
   type GameEvent,
+  type GameScore,
 } from '@troubleshooter/shared';
 import { ProgressSounds, Sounds } from '../audio/Sounds';
 import type { Connection } from '../net/connect';
@@ -68,6 +69,7 @@ export class Game {
   private readonly buildings: Buildings;
 
   private hasSnapshot = false;
+  private gameOverShown = false;
   private serverTimeOffset = 0;
   private lastFrameTime = performance.now();
   private accumulator = 0;
@@ -85,7 +87,8 @@ export class Game {
   constructor(
     private readonly renderer: Renderer,
     private readonly input: Input,
-    private readonly hud: Hud
+    private readonly hud: Hud,
+    private readonly loadScores: () => Promise<GameScore[]>
   ) {
     this.players = new Players(renderer, hud);
     this.enemies = new Enemies(renderer);
@@ -117,6 +120,7 @@ export class Game {
     this.snapshot = createSnapshot();
     this.enemyHistory = new EnemyHistory();
     this.hasSnapshot = false;
+    this.showScoresWhileGameOver(false);
 
     this.connection = connection;
     this.slot = connection.slot;
@@ -206,7 +210,9 @@ export class Game {
     this.hud.setHealth(this.players.get(this.slot)?.health ?? 0);
     this.hud.setMoney(snapshot.selfMoney);
     this.hud.setXp(snapshot.selfXp);
-    this.hud.setNextWave(Math.ceil(snapshot.ticksUntilNextWave / TICK_RATE));
+    const secondsUntilNextWave = Math.ceil(snapshot.ticksUntilNextWave / TICK_RATE);
+    this.hud.setNextWave(secondsUntilNextWave);
+    this.hud.setWaveCountdown(this.players.allDead ? undefined : secondsUntilNextWave);
     this.hud.setPowerups(snapshot.selfPowerups);
     const self = this.players.get(this.slot);
     this.progressSounds.update({
@@ -221,10 +227,27 @@ export class Game {
   }
 
   private showDeathBanner(respawnTicks: number) {
+    this.showScoresWhileGameOver(this.players.allDead);
     if (this.players.allDead) this.hud.showGameOver();
     else if (this.players.get(this.slot)?.alive === false) {
       this.hud.showRespawning(Math.ceil(respawnTicks / TICK_RATE));
     } else this.hud.hideBanner();
+  }
+
+  /** The server records the game before it reports everyone dead, so the scores include it. */
+  private showScoresWhileGameOver(gameOver: boolean) {
+    if (gameOver === this.gameOverShown) return;
+
+    this.gameOverShown = gameOver;
+    if (!gameOver) {
+      this.hud.scores.hide();
+      return;
+    }
+    this.loadScores()
+      .catch(() => [])
+      .then(scores => {
+        if (this.gameOverShown) this.hud.scores.show(scores);
+      });
   }
 
   private syncClock(offsetSample: number) {

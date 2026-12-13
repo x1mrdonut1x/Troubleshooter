@@ -59,6 +59,7 @@ import {
   encodeWelcome,
   isTouchingWall,
   joinUrl,
+  normalizePlayerName,
   levelOf,
   messageTypeOf,
   orbXp,
@@ -587,6 +588,18 @@ test('welcome survives an encode and decode round trip', () => {
     joinUrl('ws://localhost:3000/', welcome.room, welcome.session),
     `ws://localhost:3000/?v=${PROTOCOL_VERSION}&room=friends-1&session=${welcome.session}`
   );
+  assert.equal(
+    joinUrl('ws://localhost:3000', 'friends-1', undefined, 'ANN LEE'),
+    `ws://localhost:3000/?v=${PROTOCOL_VERSION}&room=friends-1&name=ANN%20LEE`
+  );
+});
+
+test('a player name is trimmed and uppercased, and refused when empty, too long or unusual', () => {
+  assert.equal(normalizePlayerName('  ann  lee '), 'ANN LEE');
+  assert.equal(normalizePlayerName('x'.repeat(12)), 'X'.repeat(12));
+  assert.equal(normalizePlayerName('   '), undefined);
+  assert.equal(normalizePlayerName('a<b'), undefined);
+  assert.equal(normalizePlayerName('x'.repeat(13)), undefined);
 });
 
 test('a slime jumps once per interval and is in the air only in the middle of the jump', () => {

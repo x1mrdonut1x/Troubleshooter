@@ -22,6 +22,7 @@ import {
   encodeWallChanges,
   encodeWalls,
   encodeWelcome,
+  normalizePlayerName,
   parseSignal,
   type EnemyKind,
   type PlayerInput,
@@ -31,6 +32,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { Allowance } from './Allowance';
 import { DatagramChannel } from './DatagramChannel';
+import { Scoreboard } from './Scoreboard';
 import { World } from './World';
 
 // A client may bank this many ticks of movement, enough to absorb network jitter and nothing more.
@@ -70,6 +72,7 @@ type Receiver = (client: Client, message: Uint8Array) => true | number;
 interface Client {
   slot: number;
   session: string;
+  name: string;
   socket: WebSocket | undefined;
   answeredPing: boolean;
   ticksWithoutSocket: number;
@@ -89,6 +92,7 @@ interface Client {
 export class Room {
   private readonly events = new EventWriter();
   private world = new World(this.events);
+  private gameRecorded = false;
   private readonly snapshot = new SnapshotWriter();
   private readonly clients: (Client | undefined)[] = new Array(MAX_PLAYERS).fill(undefined);
   private clientCount = 0;
@@ -99,7 +103,10 @@ export class Room {
     [ClientMessage.SellWall]: (client, message) => this.receiveWallRequest(client, message),
   };
 
-  constructor(readonly code: string) {}
+  constructor(
+    readonly code: string,
+    private readonly scoreboard = new Scoreboard()
+  ) {}
 
   get isFull() {
     return this.clientCount === MAX_PLAYERS;
@@ -112,9 +119,9 @@ export class Room {
   /**
    * A socket that presents the session of a player in this room takes that player over, which is
    * how a client comes back after losing its connection. Any other socket gets a new player, or
-   * is turned away when the room is full.
+   * is turned away when the room is full. A player without a usable name is called by its number.
    */
-  join(socket: WebSocket, session?: string) {
+  join(socket: WebSocket, session?: string, name?: string) {
     const returning = session && this.clients.find(client => client?.session === session);
     if (returning) {
       returning.socket?.terminate();
@@ -131,6 +138,7 @@ export class Room {
     const client: Client = {
       slot,
       session: randomBytes(16).toString('hex'),
+      name: normalizePlayerName(name ?? '') ?? `PLAYER ${slot + 1}`,
       socket: undefined,
       answeredPing: true,
       ticksWithoutSocket: 0,
@@ -166,6 +174,7 @@ export class Room {
     }
 
     this.world.step();
+    if (this.world.gameOver && !this.gameRecorded) this.recordGame();
     if (this.world.finished) this.restart();
 
     if (this.world.tick % HEARTBEAT_INTERVAL_TICKS === 0) this.checkHeartbeats();
@@ -235,6 +244,15 @@ export class Room {
     socket.send(encodeOrbs(this.world.orbs));
   }
 
+  /** Goes out before the snapshot that shows everyone dead, so the clients find it when they ask. */
+  private recordGame() {
+    this.gameRecorded = true;
+    this.scoreboard.record({
+      names: this.clients.flatMap(client => (client ? [client.name] : [])),
+      wave: this.world.waves.wave,
+    });
+  }
+
   /**
    * Everyone starts over in a new game with what they had at the start. The ticks go on counting,
    * since snapshots and the clients' clocks go by them.
@@ -243,6 +261,7 @@ export class Room {
     const { tick } = this.world;
     this.world = new World(this.events);
     this.world.tick = tick;
+    this.gameRecorded = false;
     for (const client of this.clients) {
       if (!client) continue;
       this.world.players.add(client.slot);

@@ -34,9 +34,10 @@ export function decodeWelcome(data: ArrayBuffer): Welcome | undefined {
 }
 
 /** The address a client connects to. Without a room the server picks one. */
-export function joinUrl(serverUrl: string, room?: string, session?: string): string {
+export function joinUrl(serverUrl: string, room?: string, session?: string, name?: string): string {
   const query = [`v=${PROTOCOL_VERSION}`];
   if (room) query.push(`room=${room}`);
   if (session) query.push(`session=${session}`);
+  if (name) query.push(`name=${encodeURIComponent(name)}`);
   return `${serverUrl.replace(/\/+$/, '')}/?${query.join('&')}`;
 }
