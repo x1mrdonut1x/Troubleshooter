@@ -1,7 +1,7 @@
 /** Bump on every change to the wire format, so that a stale client is turned away instead of misreading it. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 14;
 
-export const ClientMessage = { Input: 1, BuyWall: 2, SellWall: 3 } as const;
+export const ClientMessage = { Input: 1, BuyWall: 2, SellWall: 3, Ready: 4 } as const;
 export type ClientMessage = (typeof ClientMessage)[keyof typeof ClientMessage];
 export const ServerMessage = {
   Welcome: 1,
@@ -12,6 +12,7 @@ export const ServerMessage = {
   WallChanges: 6,
   Orbs: 7,
   OrbChanges: 8,
+  Lobby: 9,
 } as const;
 export type ServerMessage = (typeof ServerMessage)[keyof typeof ServerMessage];
 

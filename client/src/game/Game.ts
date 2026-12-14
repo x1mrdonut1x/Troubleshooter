@@ -10,10 +10,13 @@ import {
   forEachBulletOfShot,
   projectileCount,
   bulletOwnerOf,
+  LobbyState,
   createSnapshot,
+  decodeLobby,
   decodeSnapshot,
   encodeAim,
   encodeInputs,
+  encodeReady,
   encodeWallRequest,
   messageTypeOf,
   type GameEvent,
@@ -23,6 +26,7 @@ import { ProgressSounds, Sounds } from '../audio/Sounds';
 import type { Connection } from '../net/connect';
 import type { Renderer } from '../render/Renderer';
 import type { Hud } from '../ui/Hud';
+import { Lobby } from '../ui/Lobby';
 import { Buildings } from './Buildings';
 import { Bullets } from './Bullets';
 import { Enemies } from './Enemies';
@@ -69,6 +73,8 @@ export class Game {
   private readonly buildings: Buildings;
 
   private hasSnapshot = false;
+  /** In the lobby, waiting for the next game. */
+  private waiting = false;
   private gameOverShown = false;
   private serverTimeOffset = 0;
   private lastFrameTime = performance.now();
@@ -82,7 +88,9 @@ export class Game {
     [ServerMessage.WallChanges]: data => this.buildings.update(data),
     [ServerMessage.Orbs]: data => this.orbs.update(data),
     [ServerMessage.OrbChanges]: data => this.orbs.update(data),
+    [ServerMessage.Lobby]: data => this.receiveLobby(data),
   };
+  private readonly lobby: Lobby;
 
   constructor(
     private readonly renderer: Renderer,
@@ -96,6 +104,7 @@ export class Game {
     this.pickups = new Pickups(renderer);
     this.orbs = new Orbs(renderer);
     this.buildings = new Buildings(renderer, this.minimap);
+    this.lobby = new Lobby((slot, hat) => renderer.playerPortrait(slot, hat));
     window.addEventListener('keydown', event => {
       if (event.code !== MUTE_KEY || event.repeat) return;
       hud.log(this.sounds.toggleMuted() ? 'Sound off' : 'Sound on');
@@ -133,13 +142,14 @@ export class Game {
   /** Freezes the game until the next `attach`, predicting without a server would only drift. */
   suspend() {
     this.hasSnapshot = false;
+    this.lobby.hide();
   }
 
   private frame() {
     const now = performance.now();
     const elapsedMs = now - this.lastFrameTime;
     this.lastFrameTime = now;
-    if (!this.hasSnapshot) return;
+    if (!this.hasSnapshot || this.waiting) return;
 
     this.accumulator = Math.min(this.accumulator + elapsedMs, MAX_TICKS_PER_FRAME * TICK_MS);
     while (this.accumulator >= TICK_MS) {
@@ -176,6 +186,19 @@ export class Game {
       this.players.shot(this.slot);
       this.sounds.play('shoot');
     }
+  }
+
+  /** The game freezes while this client waits in the lobby, and goes on with the next snapshot once it plays. */
+  private receiveLobby(data: ArrayBuffer) {
+    const players = decodeLobby(data);
+    this.waiting = players.find(({ slot }) => slot === this.slot)?.state !== LobbyState.Playing;
+    if (!this.waiting) {
+      this.lobby.hide();
+      return;
+    }
+
+    this.hasSnapshot = false;
+    this.lobby.show(players, this.slot, () => this.connection?.send(encodeReady()));
   }
 
   private receiveSnapshot(data: ArrayBuffer) {

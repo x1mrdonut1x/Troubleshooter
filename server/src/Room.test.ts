@@ -1,6 +1,7 @@
 import {
   Button,
   CloseCode,
+  LobbyState,
   ENEMY_MAP_COLUMNS,
   ENEMY_MAP_ROWS,
   EnemyHistory,
@@ -19,11 +20,13 @@ import {
   createPickupList,
   createSnapshot,
   decodeEnemyMap,
+  decodeLobby,
   decodePickups,
   decodeSnapshot,
   decodeWalls,
   decodeWelcome,
   encodeInputs,
+  encodeReady,
   encodeWallRequest,
   type Welcome,
 } from '@troubleshooter/shared';
@@ -93,6 +96,18 @@ function join(room: Room, session?: string, name?: string) {
   return socket;
 }
 
+/** Every player in the game, they start it by all being ready. */
+function joinGame(room: Room, playerCount: number) {
+  const sockets = Array.from({ length: playerCount }, () => join(room));
+  for (const socket of sockets) socket.receive(encodeReady());
+  return sockets;
+}
+
+function lobbyOf(socket: FakeSocket) {
+  const latest = socket.sent.filter(message => message[0] === ServerMessage.Lobby).at(-1)!;
+  return decodeLobby(latest.buffer).map(({ slot, state }) => [slot, state]);
+}
+
 function tick(room: Room, seconds: number) {
   for (let i = 0; i < seconds * TICK_RATE; i++) room.tick();
 }
@@ -113,8 +128,9 @@ test('a room hands out its slots and turns the next player away', () => {
 test("a game is recorded once, with every player's name and the wave reached, when everyone dies", () => {
   const scoreboard = new Scoreboard();
   const room = new Room('lobby', scoreboard);
-  join(room, undefined, 'ann');
-  join(room, undefined, '<<');
+  for (const socket of [join(room, undefined, 'ann'), join(room, undefined, '<<')]) {
+    socket.receive(encodeReady());
+  }
   tick(room, 4);
 
   const { players } = room['world'];
@@ -142,21 +158,57 @@ test('the scoreboard lists the best wave first, the newest first among equal wav
   );
 });
 
-test('a joining player is told at once which pickups lie on the ground', () => {
-  const socket = join(new Room('lobby'));
+test('players wait in the lobby until everyone is ready, and whoever joins during a game waits for the next', () => {
+  const room = new Room('lobby');
+  const [first, second] = [join(room), join(room)];
+  assert.deepEqual(lobbyOf(first), [
+    [0, LobbyState.Waiting],
+    [1, LobbyState.Waiting],
+  ]);
+
+  first.receive(encodeReady());
+  tick(room, 0.1);
+  assert.deepEqual(lobbyOf(second), [
+    [0, LobbyState.Ready],
+    [1, LobbyState.Waiting],
+  ]);
+  assert.ok(!first.sent.some(message => message[0] === ServerMessage.Snapshot));
+
+  second.receive(encodeReady());
+  const late = join(room);
+  tick(room, 0.1);
+  assert.deepEqual(lobbyOf(late), [
+    [0, LobbyState.Playing],
+    [1, LobbyState.Playing],
+    [2, LobbyState.Waiting],
+  ]);
+  assert.ok(first.sent.some(message => message[0] === ServerMessage.Snapshot));
+  assert.ok(!late.sent.some(message => message[0] === ServerMessage.Snapshot));
+
+  late.receive(encodeReady());
+  first.drop(CLOSE_GOING_AWAY);
+  second.drop(CLOSE_GOING_AWAY);
+  assert.deepEqual(lobbyOf(late), [[2, LobbyState.Playing]]);
+});
+
+test('a player is told which pickups lie on the ground as its game starts', () => {
+  const [socket] = joinGame(new Room('lobby'), 1);
   const pickups = createPickupList();
   pickups.count = 9;
+  const types = socket.sent.map(message => message[0]);
 
-  assert.equal(socket.sent[1][0], ServerMessage.Pickups);
-  assert.equal(socket.sent[3][0], ServerMessage.Orbs);
-  decodePickups(socket.sent[1].buffer, pickups);
+  assert.deepEqual(types.slice(2, 5), [
+    ServerMessage.Pickups,
+    ServerMessage.Walls,
+    ServerMessage.Orbs,
+  ]);
+  decodePickups(socket.sent[2].buffer, pickups);
   assert.equal(pickups.count, 0);
 });
 
 test('a dropped player can resume with its session until the grace period ends', () => {
   const room = new Room('lobby');
-  join(room);
-  const dropped = join(room);
+  const [, dropped] = joinGame(room, 2);
   const { slot, session } = dropped.welcome;
 
   dropped.drop(CLOSE_ABNORMAL);
@@ -180,7 +232,7 @@ test('a dropped player can resume with its session until the grace period ends',
 
 test('every player gets the same coarse map of all enemies a few times a second', () => {
   const room = new Room('lobby');
-  const sockets = [join(room), join(room)];
+  const sockets = joinGame(room, 2);
   const enemyMapsOf = (socket: FakeSocket) =>
     socket.sent.filter(message => message[0] === ServerMessage.EnemyMap);
 
@@ -200,7 +252,7 @@ test('every player gets the same coarse map of all enemies a few times a second'
 
 test("repeated inputs count once and an acknowledged snapshot becomes the next one's baseline", () => {
   const room = new Room('lobby');
-  const socket = join(room);
+  const [socket] = joinGame(room, 1);
   const snapshot = createSnapshot();
   const history = new EnemyHistory();
   const latestSnapshot = () =>
@@ -243,8 +295,7 @@ test('a socket that stops answering pings is cut off', () => {
 
 test('walls a player buys and sells reach everyone, and whoever joins later gets all walls at once', () => {
   const room = new Room('lobby');
-  const builder = join(room);
-  const teammate = join(room);
+  const [builder, teammate] = joinGame(room, 2);
   const player = room['world'].players.slots[0]!;
   player.x = MAP_WIDTH / 2;
   player.y = MAP_HEIGHT / 2;
@@ -268,7 +319,8 @@ test('walls a player buys and sells reach everyone, and whoever joins later gets
   );
   assert.equal(snapshot.selfMoney, 5);
 
-  const late = join(room);
+  teammate.drop(CLOSE_ABNORMAL);
+  const late = join(room, teammate.welcome.session);
   assert.equal(late.sent[2][0], ServerMessage.Walls);
   assert.deepEqual([...late.wallsIn(ServerMessage.Walls)], built);
 
@@ -283,10 +335,9 @@ test('walls a player buys and sells reach everyone, and whoever joins later gets
   assert.equal(snapshot.selfMoney, 5 + WALL_SELL_PRICE);
 });
 
-test('once every player is dead the game stands still for a moment and then starts over', () => {
+test('once every player is dead the game stands still for a moment, then everyone is back in the lobby', () => {
   const room = new Room('lobby');
-  const first = join(room);
-  join(room);
+  const [first, second] = joinGame(room, 2);
   const world = room['world'];
   const [one, two] = world.players.slots;
   one!.money = 50;
@@ -304,7 +355,14 @@ test('once every player is dead the game stands still for a moment and then star
   const wallMessages = () => first.sent.filter(message => message[0] === ServerMessage.Walls);
   const wallMessagesBefore = wallMessages().length;
   tick(room, 2.5);
+  assert.deepEqual(lobbyOf(first), [
+    [0, LobbyState.Waiting],
+    [1, LobbyState.Waiting],
+  ]);
+  assert.equal(room['world'].players.count, 0);
 
+  first.receive(encodeReady());
+  second.receive(encodeReady());
   const next = room['world'];
   assert.notEqual(next, world);
   assert.ok(next.tick > tickBefore, 'the ticks go on counting');
@@ -315,9 +373,7 @@ test('once every player is dead the game stands still for a moment and then star
 
 test('a client that sends nonsense, or floods the room with wall requests, is cut off', () => {
   const room = new Room('lobby');
-  const confused = join(room);
-  const flooding = join(room);
-  const honest = join(room);
+  const [confused, flooding, honest] = joinGame(room, 3);
 
   confused.receive(new Uint8Array([9, 0, 0]));
   assert.equal(confused.closeCode, CLOSE_UNSUPPORTED_DATA);
@@ -334,7 +390,7 @@ test('a client that sends nonsense, or floods the room with wall requests, is cu
 
 test('a client that floods the room with inputs is cut off', () => {
   const room = new Room('lobby');
-  const flooding = join(room);
+  const [flooding] = joinGame(room, 1);
 
   for (let seq = 1; seq <= 5000; seq++) {
     flooding.receive(encodeInputs(0, [{ seq, buttons: 0, aim: 0 }]));
@@ -344,7 +400,7 @@ test('a client that floods the room with inputs is cut off', () => {
 
 test('a connection that stalled may deliver all it held back in one burst', () => {
   const room = new Room('lobby');
-  const socket = join(room);
+  const [socket] = joinGame(room, 1);
   const stalledTicks = 3 * TICK_RATE;
 
   const pending: { seq: number; buttons: number; aim: number }[] = [];

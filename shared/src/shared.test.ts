@@ -344,6 +344,7 @@ test('snapshot survives an encode and decode round trip', () => {
     health: 150,
     aim: 1000,
     shieldTicks: 5,
+    hat: 3,
     money: 1234,
     xp: 123456,
     respawnTicks: 345,
@@ -377,6 +378,7 @@ test('snapshot survives an encode and decode round trip', () => {
     y: 500,
     health: 150,
     aim: 1000,
+    hat: 3,
   });
   assert.equal(snapshot.enemyCount, 2);
   assert.deepEqual([...snapshot.enemyIds.subarray(0, 2)], [7, 65535]);
@@ -415,6 +417,7 @@ function replicateOverLossyLink(lossRate: number): number {
     health: 200,
     aim: 0,
     shieldTicks: 0,
+    hat: 0,
     money: 0,
     xp: 0,
     respawnTicks: 0,
@@ -514,6 +517,7 @@ test('a client that acknowledges nothing for too long is sent everything again',
     health: 200,
     aim: 0,
     shieldTicks: 0,
+    hat: 0,
     money: 0,
     xp: 0,
     respawnTicks: 0,

@@ -203,3 +203,27 @@ body {
   opacity: 0.4;
   cursor: default;
 }
+
+#lobby {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  place-content: center;
+  column-gap: 60px;
+  background: #101014;
+}
+
+.lobby-player {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  justify-items: center;
+  row-gap: 24px;
+}
+
+.lobby-player > canvas:first-child {
+  align-self: end;
+  image-rendering: pixelated;
+}

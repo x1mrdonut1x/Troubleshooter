@@ -4,9 +4,11 @@ import {
   EnemyHistory,
   EventWriter,
   INTEREST_MARGIN,
+  LobbyState,
   MAP_HEIGHT,
   MAP_WIDTH,
   MAX_PLAYERS,
+  PLAYER_HAT_COUNT,
   SNAPSHOT_EVERY_TICKS,
   SnapshotWriter,
   TICK_RATE,
@@ -16,6 +18,7 @@ import {
   decodeInputs,
   decodeWallRequest,
   encodeEnemyMap,
+  encodeLobby,
   encodeOrbChanges,
   encodeOrbs,
   encodePickups,
@@ -73,6 +76,10 @@ interface Client {
   slot: number;
   session: string;
   name: string;
+  hat: number;
+  /** Waiting in the lobby and ready for the next game. */
+  ready: boolean;
+  playing: boolean;
   socket: WebSocket | undefined;
   answeredPing: boolean;
   ticksWithoutSocket: number;
@@ -101,6 +108,7 @@ export class Room {
     [ClientMessage.Input]: (client, message) => this.receiveInputs(client, message),
     [ClientMessage.BuyWall]: (client, message) => this.receiveWallRequest(client, message),
     [ClientMessage.SellWall]: (client, message) => this.receiveWallRequest(client, message),
+    [ClientMessage.Ready]: client => this.receiveReady(client),
   };
 
   constructor(
@@ -116,16 +124,22 @@ export class Room {
     return this.clientCount === 0;
   }
 
+  private get gameRunning() {
+    return this.clients.some(client => client?.playing);
+  }
+
   /**
    * A socket that presents the session of a player in this room takes that player over, which is
    * how a client comes back after losing its connection. Any other socket gets a new player, or
    * is turned away when the room is full. A player without a usable name is called by its number.
+   * A new player waits in the lobby until the game in progress is over and everyone is ready.
    */
   join(socket: WebSocket, session?: string, name?: string) {
     const returning = session && this.clients.find(client => client?.session === session);
     if (returning) {
       returning.socket?.terminate();
       this.attach(returning, socket);
+      this.lobbyChanged();
       return;
     }
 
@@ -139,6 +153,9 @@ export class Room {
       slot,
       session: randomBytes(16).toString('hex'),
       name: normalizePlayerName(name ?? '') ?? `PLAYER ${slot + 1}`,
+      hat: Math.floor(Math.random() * PLAYER_HAT_COUNT),
+      ready: false,
+      playing: false,
       socket: undefined,
       answeredPing: true,
       ticksWithoutSocket: 0,
@@ -156,8 +173,8 @@ export class Room {
     };
     this.clients[slot] = client;
     this.clientCount++;
-    this.world.players.add(slot);
     this.attach(client, socket);
+    this.lobbyChanged();
   }
 
   tick() {
@@ -173,9 +190,13 @@ export class Room {
       }
     }
 
-    this.world.step();
-    if (this.world.gameOver && !this.gameRecorded) this.recordGame();
-    if (this.world.finished) this.restart();
+    if (this.gameRunning) {
+      this.world.step();
+      if (this.world.gameOver && !this.gameRecorded) this.recordGame();
+      if (this.world.finished) this.endGame();
+    } else {
+      this.world.tick++;
+    }
 
     if (this.world.tick % HEARTBEAT_INTERVAL_TICKS === 0) this.checkHeartbeats();
 
@@ -234,7 +255,7 @@ export class Room {
     });
 
     socket.send(encodeWelcome({ slot: client.slot, session: client.session, room: this.code }));
-    this.sendWorld(socket);
+    if (client.playing) this.sendWorld(socket);
   }
 
   /** What a client is told in full instead of as changes: the pickups, the walls and the orbs. */
@@ -248,25 +269,72 @@ export class Room {
   private recordGame() {
     this.gameRecorded = true;
     this.scoreboard.record({
-      names: this.clients.flatMap(client => (client ? [client.name] : [])),
+      names: this.clients.flatMap(client => (client?.playing ? [client.name] : [])),
       wave: this.world.waves.wave,
     });
   }
 
   /**
-   * Everyone starts over in a new game with what they had at the start. The ticks go on counting,
-   * since snapshots and the clients' clocks go by them.
+   * Everyone who played goes back to the lobby, and the next game starts in a new world. The
+   * ticks go on counting, since snapshots and the clients' clocks go by them.
    */
-  private restart() {
+  private endGame() {
     const { tick } = this.world;
     this.world = new World(this.events);
     this.world.tick = tick;
     this.gameRecorded = false;
     for (const client of this.clients) {
+      if (client) client.playing = false;
+    }
+    this.lobbyChanged();
+  }
+
+  /** Once nobody is playing and everyone in the room is ready, they all start a game together. */
+  private startGameIfAllReady() {
+    if (this.gameRunning || this.isEmpty || this.clients.some(client => client && !client.ready)) {
+      return;
+    }
+
+    for (const client of this.clients) {
       if (!client) continue;
-      this.world.players.add(client.slot);
+      client.ready = false;
+      client.playing = true;
+      this.world.players.add(client.slot, client.hat);
       if (client.socket?.readyState === WebSocket.OPEN) this.sendWorld(client.socket);
     }
+  }
+
+  private lobbyChanged() {
+    this.startGameIfAllReady();
+    const message = encodeLobby(
+      this.clients.flatMap(client =>
+        client
+          ? [
+              {
+                slot: client.slot,
+                hat: client.hat,
+                state: client.playing
+                  ? LobbyState.Playing
+                  : client.ready
+                    ? LobbyState.Ready
+                    : LobbyState.Waiting,
+              },
+            ]
+          : []
+      )
+    );
+    for (const client of this.clients) {
+      const socket = client?.socket;
+      if (socket?.readyState === WebSocket.OPEN) socket.send(message);
+    }
+  }
+
+  private receiveReady(client: Client): true {
+    if (!client.ready && !client.playing) {
+      client.ready = true;
+      this.lobbyChanged();
+    }
+    return true;
   }
 
   /**
@@ -340,6 +408,8 @@ export class Room {
     this.clientCount--;
     this.closeDatagrams(client);
     this.world.players.remove(client.slot);
+    if (client.playing && !this.gameRunning) this.endGame();
+    else this.lobbyChanged();
   }
 
   private checkHeartbeats() {
@@ -428,7 +498,7 @@ export class Room {
     const message = encodeEnemyMap(enemies.x, enemies.y, enemies.count);
 
     for (const client of this.clients) {
-      if (client) this.sendUnreliable(client, message);
+      if (client?.playing) this.sendUnreliable(client, message);
     }
   }
 
@@ -460,10 +530,7 @@ export class Room {
       buildings.changedCount
     );
     buildings.forgetChanges();
-    for (const client of this.clients) {
-      const socket = client?.socket;
-      if (socket?.readyState === WebSocket.OPEN) socket.send(message);
-    }
+    this.sendToPlaying(message);
   }
 
   /** Never skipped and always over the WebSocket: a client that missed a change would keep showing an orb that is gone, or miss one. */
@@ -475,10 +542,7 @@ export class Room {
       ? encodeOrbs(orbs)
       : encodeOrbChanges(orbs.added, orbs.removedIds, orbs.removedCount);
     orbs.forgetChanges();
-    for (const client of this.clients) {
-      const socket = client?.socket;
-      if (socket?.readyState === WebSocket.OPEN) socket.send(message);
-    }
+    this.sendToPlaying(message);
   }
 
   /** Unlike the other messages this one is never skipped: a client that missed it would keep showing pickups that are gone. */
@@ -488,9 +552,14 @@ export class Room {
     pickups.changed = false;
 
     const message = encodePickups(pickups);
+    this.sendToPlaying(message);
+  }
+
+  /** Over the WebSocket, to everyone in the game. */
+  private sendToPlaying(message: Uint8Array<ArrayBuffer>) {
     for (const client of this.clients) {
       const socket = client?.socket;
-      if (socket?.readyState === WebSocket.OPEN) socket.send(message);
+      if (client?.playing && socket?.readyState === WebSocket.OPEN) socket.send(message);
     }
   }
 }

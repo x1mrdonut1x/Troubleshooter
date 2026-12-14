@@ -43,7 +43,7 @@ export class Players {
     return this.slots.reduce((count, player) => count + (player ? 1 : 0), 0);
   }
 
-  add(slot: number): Player {
+  add(slot: number, hat = 0): Player {
     const player: Player = {
       slot,
       x: 0,
@@ -55,6 +55,7 @@ export class Players {
       health: PLAYER_MAX_HEALTH,
       aim: 0,
       shieldTicks: 0,
+      hat,
       money: 0,
       xp: 0,
       respawnTicks: 0,

@@ -29,6 +29,8 @@ export const PLAYER_SPEED = 160;
 export const PLAYER_MAX_HEALTH = 100;
 export const PLAYER_FIRE_INTERVAL_TICKS = 36;
 export const PLAYER_RESPAWN_TICKS = 10 * TICK_RATE;
+// Each player wears one of this many hats, picked at random when it joins a room.
+export const PLAYER_HAT_COUNT = 4;
 
 export const BULLET_RADIUS = 6;
 export const BULLET_SPEED = 700;

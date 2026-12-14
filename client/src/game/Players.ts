@@ -19,6 +19,7 @@ interface PlayerView {
   alive: boolean;
   shielded: boolean;
   aim: number;
+  hat: number;
   lastSeenTick: number;
 }
 
@@ -99,6 +100,7 @@ export class Players {
           alive: true,
           shielded: false,
           aim: 0,
+          hat: 0,
           lastSeenTick: 0,
         };
         this.views.set(record.slot, view);
@@ -109,6 +111,7 @@ export class Players {
       view.alive = record.alive;
       view.shielded = record.shielded;
       view.aim = record.aim;
+      view.hat = record.hat;
       view.lastSeenTick = snapshot.tick;
     }
 
@@ -122,13 +125,14 @@ export class Players {
 
   draw(renderTime: number, animationSeconds: number, local: LocalPlayerPose) {
     for (const [slot, view] of this.views) {
-      const { sprite, track, health, alive, shielded } = view;
+      const { sprite, track, hat, health, alive, shielded } = view;
       if (slot === local.slot) {
         sprite.update(
           local.x,
           local.y,
           local.facingLeft,
           local.moving,
+          hat,
           health,
           alive,
           shielded,
@@ -147,6 +151,7 @@ export class Players {
         track.y,
         facingLeft,
         moving,
+        hat,
         health,
         alive,
         shielded,

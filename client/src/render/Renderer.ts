@@ -21,6 +21,7 @@ import {
 } from 'pixi.js';
 import groundUrl from '../assets/background/Ground_Tile_02.png';
 import bulletUrl from '../assets/wizards/fire-wizard/Charge.png';
+import hatsUrl from '../assets/player/Hats.png';
 import playerUrl from '../assets/player/Player.png';
 import { drawPixelText } from '../ui/pixelText';
 import { PICKUPS } from '../ui/icons';
@@ -41,9 +42,12 @@ import {
 } from './textures';
 import { WallSprite } from './WallSprite';
 
-// The player sheet has rows of idle, run, shoot and death frames.
+// The player sheet has a row of legs, standing then walking, and two rows for each arm: standing
+// then walking, and shooting. Then a row of the body, the scarf, the head, the dead head and the
+// ghost.
 const PLAYER_FRAME_SIZE = 48;
-const PLAYER_ROW = { idle: 0, run: 1, shoot: 2, death: 3 };
+const PLAYER_ROW = { legs: 0, nearArm: 1, farArm: 2, nearArmShoot: 3, farArmShoot: 4, parts: 5 };
+const SHOOT_FRAMES = 4;
 const BULLET_FRAME_SIZE = 64;
 const BULLET_FLIGHT_FRAMES = 5;
 
@@ -102,6 +106,28 @@ interface DamageText {
   ageMs: number;
   lifetimeMs: number;
   rise: number;
+}
+
+function playerFrames(sheet: Texture, hats: Texture): PlayerFrames {
+  const row = (index: number) => sliceFrames(sheet, PLAYER_FRAME_SIZE, index);
+  const arm = (walkRow: number, shootRow: number) => {
+    const [idle, ...walk] = row(walkRow);
+    return { idle, walk, shoot: row(shootRow).slice(0, SHOOT_FRAMES) };
+  };
+  const [legsIdle, ...legsWalk] = row(PLAYER_ROW.legs);
+  const [body, scarf, head, deadHead, ghost] = row(PLAYER_ROW.parts);
+  return {
+    legsIdle,
+    legsWalk,
+    nearArm: arm(PLAYER_ROW.nearArm, PLAYER_ROW.nearArmShoot),
+    farArm: arm(PLAYER_ROW.farArm, PLAYER_ROW.farArmShoot),
+    body,
+    scarf,
+    head,
+    deadHead,
+    ghost,
+    hats: sliceFrames(hats, PLAYER_FRAME_SIZE),
+  };
 }
 
 export class Renderer {
@@ -200,9 +226,11 @@ export class Renderer {
     });
     parent.appendChild(app.canvas);
 
-    const [[ground, bullet, player, pickups], enemyLooks] = await Promise.all([
+    const [[ground, bullet, player, hats, pickups], enemyLooks] = await Promise.all([
       Promise.all(
-        [groundUrl, bulletUrl, playerUrl, PICKUPS.url].map(url => Assets.load<Texture>(url))
+        [groundUrl, bulletUrl, playerUrl, hatsUrl, PICKUPS.url].map(url =>
+          Assets.load<Texture>(url)
+        )
       ),
       loadEnemyLooks(),
     ]);
@@ -214,12 +242,7 @@ export class Renderer {
       enemyLooks,
       bulletFrames.slice(0, BULLET_FLIGHT_FRAMES),
       bulletFrames.slice(BULLET_FLIGHT_FRAMES),
-      {
-        idle: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.idle),
-        run: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.run),
-        shoot: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.shoot),
-        death: sliceFrames(player, PLAYER_FRAME_SIZE, PLAYER_ROW.death),
-      },
+      playerFrames(player, hats),
       sliceFrames(pickups, PICKUPS.cellSize)
     );
   }
@@ -267,6 +290,15 @@ export class Renderer {
     const player = new PlayerSprite(this.playerFrames, PLAYER_TINTS[slot % PLAYER_TINTS.length]);
     this.playerLayer.addChild(player.container);
     return player;
+  }
+
+  /** The player of `slot` wearing `hat`, standing still, as a picture. */
+  playerPortrait(slot: number, hat: number): HTMLCanvasElement {
+    const player = new PlayerSprite(this.playerFrames, PLAYER_TINTS[slot % PLAYER_TINTS.length]);
+    player.portrait(hat);
+    const canvas = this.app.renderer.extract.canvas({ target: player.container, resolution: 1 });
+    player.container.destroy({ children: true });
+    return canvas as HTMLCanvasElement;
   }
 
   removePlayer(player: PlayerSprite) {

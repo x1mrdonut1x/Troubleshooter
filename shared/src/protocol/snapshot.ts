@@ -26,6 +26,8 @@ const SNAPSHOT_MAX_BYTES =
 
 const FLAG_ALIVE = 1;
 const FLAG_SHIELDED = 2;
+// The hat takes the bits above the flags.
+const HAT_SHIFT = 2;
 const ENEMY_REMOVED = 1;
 const ENEMY_HEALTH_CHANGED = 1;
 const MAX_ENEMY_IDS = 0x10000;
@@ -39,6 +41,7 @@ export interface PlayerRecord {
   y: number;
   health: number;
   aim: number;
+  hat: number;
 }
 
 export interface SnapshotPlayer extends PlayerState {
@@ -46,6 +49,7 @@ export interface SnapshotPlayer extends PlayerState {
   health: number;
   aim: number;
   shieldTicks: number;
+  hat: number;
 }
 
 /** What only the receiving player is told about itself, on top of what stepPlayer needs. */
@@ -151,7 +155,11 @@ export class SnapshotWriter {
     for (const player of players) {
       if (!player) continue;
       writer.u8(player.slot);
-      writer.u8((player.alive ? FLAG_ALIVE : 0) | (player.shieldTicks > 0 ? FLAG_SHIELDED : 0));
+      writer.u8(
+        (player.alive ? FLAG_ALIVE : 0) |
+          (player.shieldTicks > 0 ? FLAG_SHIELDED : 0) |
+          (player.hat << HAT_SHIFT)
+      );
       writer.u16(encodePosition(player.x));
       writer.u16(encodePosition(player.y));
       writer.u16(Math.max(0, Math.ceil(player.health)));
@@ -294,6 +302,7 @@ export function createSnapshot(): Snapshot {
       y: 0,
       health: 0,
       aim: 0,
+      hat: 0,
     })),
     enemyCount: 0,
     enemyIds: new Uint16Array(MAX_ENEMIES),
@@ -345,6 +354,7 @@ export function decodeSnapshot(
     const flags = reader.u8();
     player.alive = (flags & FLAG_ALIVE) !== 0;
     player.shielded = (flags & FLAG_SHIELDED) !== 0;
+    player.hat = flags >> HAT_SHIFT;
     player.x = decodePosition(reader.u16());
     player.y = decodePosition(reader.u16());
     player.health = reader.u16();
