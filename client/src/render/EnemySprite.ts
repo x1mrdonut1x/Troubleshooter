@@ -3,6 +3,9 @@ import type { EnemyLook } from './enemyLooks';
 
 const HEALTH_BAR_WIDTH = 32;
 const HEALTH_BAR_HEIGHT = 4;
+// An enemy turns around only once it has kept moving the other way this long. A hit knocks it
+// back for no longer than one snapshot, however many bullets hit it, so it does not turn.
+const TURN_MS = 250;
 
 /** An enemy and the health bar that shows above it once it is hurt. */
 export class EnemySprite {
@@ -11,6 +14,8 @@ export class EnemySprite {
   groundY = 0;
   private readonly healthBackground = new Sprite(Texture.WHITE);
   private readonly healthFill = new Sprite(Texture.WHITE);
+  private placed = false;
+  private movingAgainstFacingSince: number | undefined;
 
   constructor(
     bodyLayer: Container,
@@ -31,6 +36,8 @@ export class EnemySprite {
     this.body.anchor.copyFrom(look.anchor);
     this.body.scale.set(look.scale);
     this.body.visible = true;
+    this.placed = false;
+    this.movingAgainstFacingSince = undefined;
   }
 
   hide() {
@@ -45,8 +52,8 @@ export class EnemySprite {
    */
   update(texture: Texture, x: number, y: number, health: number, lift: number) {
     const { body, healthBackground, healthFill, look } = this;
-    if (x < body.x - 0.05) body.scale.x = look.scale;
-    else if (x > body.x + 0.05) body.scale.x = -look.scale;
+    if (this.placed) this.turnToward(x - body.x);
+    this.placed = true;
     body.position.set(x, y - lift);
     body.texture = texture;
     this.groundY = y;
@@ -62,5 +69,21 @@ export class EnemySprite {
     healthBackground.position.set(left - 1, top - 1);
     healthFill.position.set(left, top);
     healthFill.setSize(health * HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT);
+  }
+
+  private turnToward(stepX: number) {
+    const { body } = this;
+    const againstFacing = body.scale.x > 0 ? stepX > 0 : stepX < 0;
+    if (!againstFacing) {
+      if (stepX !== 0) this.movingAgainstFacingSince = undefined;
+      return;
+    }
+
+    const now = performance.now();
+    this.movingAgainstFacingSince ??= now;
+    if (now - this.movingAgainstFacingSince < TURN_MS) return;
+
+    body.scale.x = -body.scale.x;
+    this.movingAgainstFacingSince = undefined;
   }
 }
