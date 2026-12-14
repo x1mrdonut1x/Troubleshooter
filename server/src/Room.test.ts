@@ -160,7 +160,12 @@ test('the scoreboard lists the best wave first, the newest first among equal wav
 
 test('players wait in the lobby until everyone is ready, and whoever joins during a game waits for the next', () => {
   const room = new Room('lobby');
-  const [first, second] = [join(room), join(room)];
+  const [first, second] = [join(room, undefined, 'ann'), join(room)];
+  const lobbyMessage = first.sent.filter(message => message[0] === ServerMessage.Lobby).at(-1)!;
+  assert.deepEqual(
+    decodeLobby(lobbyMessage.buffer).map(({ name }) => name),
+    ['ANN', 'PLAYER 2']
+  );
   assert.deepEqual(lobbyOf(first), [
     [0, LobbyState.Waiting],
     [1, LobbyState.Waiting],
@@ -184,6 +189,14 @@ test('players wait in the lobby until everyone is ready, and whoever joins durin
   ]);
   assert.ok(first.sent.some(message => message[0] === ServerMessage.Snapshot));
   assert.ok(!late.sent.some(message => message[0] === ServerMessage.Snapshot));
+
+  const lobbyMessages = () => late.sent.filter(message => message[0] === ServerMessage.Lobby);
+  const lobbyMessagesBefore = lobbyMessages().length;
+  tick(room, 2);
+  assert.ok(
+    lobbyMessages().length >= lobbyMessagesBefore + 2,
+    'the lobby is repeated to those waiting'
+  );
 
   late.receive(encodeReady());
   first.drop(CLOSE_GOING_AWAY);

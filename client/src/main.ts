@@ -43,6 +43,10 @@ async function start() {
   let room = query.get('room') ?? undefined;
   let session: string | undefined;
   let retryDelay = RETRY_DELAY_MS;
+  // Once there is a game or a lobby on screen, connection trouble shows in a corner and leaves it there.
+  let everConnected = false;
+  const showConnectionStatus = (text: string) =>
+    everConnected ? hud.showConnectionStatus(text) : hud.showMessage(text);
 
   hud.showMessage('');
   const name = await askPlayerName();
@@ -52,6 +56,7 @@ async function start() {
     const url = joinUrl(serverUrl(), room, session, name);
     const closeCode = await connect(url, network, connection => {
       connected = true;
+      everConnected = true;
       if (connection.room !== room) {
         hud.log(`Joined room ${connection.room}. Share this page's address to invite players.`);
       }
@@ -60,16 +65,19 @@ async function start() {
       query.set('room', connection.room);
       history.replaceState(null, '', `?${query}`);
       hud.showMessage('');
+      hud.showConnectionStatus('');
       game.attach(connection);
     });
 
     game.suspend();
     if (closeCode in FINAL_MESSAGES) {
-      hud.showMessage(FINAL_MESSAGES[closeCode]);
+      showConnectionStatus(FINAL_MESSAGES[closeCode]);
       return;
     }
 
-    hud.showMessage(connected ? 'Connection lost. Reconnecting...' : 'Waiting for server...');
+    showConnectionStatus(
+      everConnected ? 'Connection lost. Reconnecting...' : 'Waiting for server...'
+    );
     retryDelay = connected ? RETRY_DELAY_MS : Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS);
     await sleep(retryDelay);
   }

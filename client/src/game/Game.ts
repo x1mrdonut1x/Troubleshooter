@@ -142,7 +142,6 @@ export class Game {
   /** Freezes the game until the next `attach`, predicting without a server would only drift. */
   suspend() {
     this.hasSnapshot = false;
-    this.lobby.hide();
   }
 
   private frame() {

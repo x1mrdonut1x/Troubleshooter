@@ -7,29 +7,43 @@ export interface LobbyPlayer {
   slot: number;
   hat: number;
   state: LobbyState;
+  /** Normalized, so one byte per character. */
+  name: string;
 }
 
-const LOBBY_PLAYER_BYTES = 3;
+// Slot, hat, state and the length of the name, which follows.
+const LOBBY_PLAYER_HEADER_BYTES = 4;
 
 /** Everyone in the room: those waiting for the next game and those playing the current one. */
 export function encodeLobby(players: readonly LobbyPlayer[]): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(1 + players.length * LOBBY_PLAYER_BYTES);
-  bytes[0] = ServerMessage.Lobby;
-  players.forEach(({ slot, hat, state }, index) =>
-    bytes.set([slot, hat, state], 1 + index * LOBBY_PLAYER_BYTES)
+  const size = players.reduce(
+    (total, { name }) => total + LOBBY_PLAYER_HEADER_BYTES + name.length,
+    1
   );
+  const bytes = new Uint8Array(size);
+  bytes[0] = ServerMessage.Lobby;
+  let offset = 1;
+  for (const { slot, hat, state, name } of players) {
+    bytes.set([slot, hat, state, name.length], offset);
+    offset += LOBBY_PLAYER_HEADER_BYTES;
+    for (let i = 0; i < name.length; i++) bytes[offset++] = name.charCodeAt(i);
+  }
   return bytes;
 }
 
 export function decodeLobby(data: ArrayBuffer): LobbyPlayer[] {
-  const bytes = new Uint8Array(data, 1);
+  const bytes = new Uint8Array(data);
   const players: LobbyPlayer[] = [];
-  for (let offset = 0; offset + LOBBY_PLAYER_BYTES <= bytes.length; offset += LOBBY_PLAYER_BYTES) {
-    players.push({
-      slot: bytes[offset],
-      hat: bytes[offset + 1],
-      state: bytes[offset + 2] as LobbyState,
-    });
+  let offset = 1;
+  while (offset + LOBBY_PLAYER_HEADER_BYTES <= bytes.length) {
+    const [slot, hat, state, nameLength] = bytes.subarray(
+      offset,
+      offset + LOBBY_PLAYER_HEADER_BYTES
+    );
+    offset += LOBBY_PLAYER_HEADER_BYTES;
+    const name = String.fromCharCode(...bytes.subarray(offset, offset + nameLength));
+    offset += nameLength;
+    players.push({ slot, hat, state: state as LobbyState, name });
   }
   return players;
 }

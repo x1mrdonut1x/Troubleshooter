@@ -59,6 +59,8 @@ const RECONNECT_GRACE_TICKS = 15 * TICK_RATE;
 const HEARTBEAT_INTERVAL_TICKS = 5 * TICK_RATE;
 // An enemy needs more than half a second to cross a cell of the enemy map.
 const ENEMY_MAP_EVERY_TICKS = TICK_RATE / 4;
+// Those in the lobby get no snapshots, and a client takes a few seconds of silence for a lost connection.
+const LOBBY_EVERY_TICKS = TICK_RATE;
 const CLOSE_GOING_AWAY = 1001;
 const CLOSE_UNSUPPORTED_DATA = 1003;
 const CLOSE_POLICY_VIOLATION = 1008;
@@ -211,6 +213,7 @@ export class Room {
     }
 
     if (this.world.tick % ENEMY_MAP_EVERY_TICKS === 0) this.sendEnemyMap();
+    if (this.world.tick % LOBBY_EVERY_TICKS === 0) this.sendLobby(true);
   }
 
   /** Each connection starts from scratch: the client numbers its inputs and builds its enemy list anew. */
@@ -306,6 +309,10 @@ export class Room {
 
   private lobbyChanged() {
     this.startGameIfAllReady();
+    this.sendLobby(false);
+  }
+
+  private sendLobby(onlyWaiting: boolean) {
     const message = encodeLobby(
       this.clients.flatMap(client =>
         client
@@ -313,6 +320,7 @@ export class Room {
               {
                 slot: client.slot,
                 hat: client.hat,
+                name: client.name,
                 state: client.playing
                   ? LobbyState.Playing
                   : client.ready
@@ -325,7 +333,8 @@ export class Room {
     );
     for (const client of this.clients) {
       const socket = client?.socket;
-      if (socket?.readyState === WebSocket.OPEN) socket.send(message);
+      if (socket?.readyState !== WebSocket.OPEN || (onlyWaiting && client!.playing)) continue;
+      socket.send(message);
     }
   }
 

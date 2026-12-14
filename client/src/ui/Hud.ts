@@ -13,6 +13,8 @@ const LEVEL_COLOR = '#4a9dff';
 const LEVEL_HIGHLIGHT = '#a8d4ff';
 const LEVEL_PIXEL_SIZE = 5;
 const GAME_OVER_COLOR = '#ff4d4d';
+const CONNECTION_STATUS_COLOR = '#ff4d4d';
+const CONNECTION_STATUS_PIXEL_SIZE = 3;
 const GAME_OVER_PIXEL_SIZE = 12;
 // Smaller than game over, the longer text would not fit across a small window otherwise.
 const RESPAWN_PIXEL_SIZE = 8;
@@ -37,6 +39,9 @@ export class Hud {
   private readonly status = document.getElementById('hud')!;
   private readonly logs = document.getElementById('game-logs')!;
   private readonly message = document.getElementById('loading') as HTMLCanvasElement;
+  private readonly connectionStatus = document.getElementById(
+    'connection-status'
+  ) as HTMLCanvasElement;
   private readonly money = document.getElementById('money') as HTMLCanvasElement;
   private readonly level = document.getElementById('level') as HTMLCanvasElement;
   private readonly banner = document.getElementById('banner') as HTMLCanvasElement;
@@ -88,6 +93,17 @@ export class Hud {
   showMessage(text: string) {
     this.message.hidden = text === '';
     drawPixelText(this.message, text, TEXT_COLOR, MESSAGE_PIXEL_SIZE);
+  }
+
+  /** In the top left corner over whatever is on screen, hidden for an empty text. */
+  showConnectionStatus(text: string) {
+    this.connectionStatus.hidden = text === '';
+    drawPixelText(
+      this.connectionStatus,
+      text,
+      CONNECTION_STATUS_COLOR,
+      CONNECTION_STATUS_PIXEL_SIZE
+    );
   }
 
   setStatus(wave: number, enemiesRemaining: number, roundTripMs: number, usesUdp: boolean) {
