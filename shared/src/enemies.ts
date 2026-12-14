@@ -1,6 +1,6 @@
 import { TICK_RATE } from './constants';
 
-export const EnemyKind = { Monster: 0, Slime: 1 } as const;
+export const EnemyKind = { Monster: 0, Slime: 1, Monkey: 2 } as const;
 export type EnemyKind = (typeof EnemyKind)[keyof typeof EnemyKind];
 
 export const SLIME_JUMP_INTERVAL_TICKS = 2 * TICK_RATE;

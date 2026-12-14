@@ -15,7 +15,8 @@ export class Slime implements EnemyType {
   readonly maxHealth = 40;
   readonly damage = 10;
   readonly attackIntervalTicks = TICK_RATE;
-  readonly speed = 100;
+  readonly knockback = 20;
+  readonly speed = 75;
 
   act(enemies: Enemies, index: number, players: Players, tick: number) {
     const airborne = slimeJumpHeight(slimeJumpProgress(tick, enemies.id[index])) > 0;

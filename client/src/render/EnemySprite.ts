@@ -3,7 +3,6 @@ import type { EnemyLook } from './enemyLooks';
 
 const HEALTH_BAR_WIDTH = 32;
 const HEALTH_BAR_HEIGHT = 4;
-const HEALTH_BAR_OFFSET_Y = -42;
 
 /** An enemy and the health bar that shows above it once it is hurt. */
 export class EnemySprite {
@@ -58,7 +57,8 @@ export class EnemySprite {
     if (!hurt) return;
 
     const left = x - HEALTH_BAR_WIDTH / 2;
-    const top = y - lift + HEALTH_BAR_OFFSET_Y;
+    // Just above the frame, however large the kind's frames are.
+    const top = y - lift - texture.height * look.scale * look.anchor.y;
     healthBackground.position.set(left - 1, top - 1);
     healthFill.position.set(left, top);
     healthFill.setSize(health * HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT);

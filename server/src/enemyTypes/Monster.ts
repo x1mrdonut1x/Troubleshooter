@@ -9,6 +9,7 @@ export class Monster implements EnemyType {
   readonly maxHealth = 25;
   readonly damage = 10;
   readonly attackIntervalTicks = TICK_RATE;
+  readonly knockback = 20;
   readonly speed = 100;
 
   act(enemies: Enemies, index: number, players: Players, tick: number) {

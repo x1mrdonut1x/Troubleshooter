@@ -20,6 +20,6 @@ export function chaseAndHit(
   if (!enemies.isInReachOf(index, target)) {
     enemies.walkToward(index, target, stepDistance, tick, attack);
   } else if (enemies.tryAttack(index, attack.attackIntervalTicks)) {
-    players.damage(target, attack.damage);
+    players.damage(target, enemies.attackDamage(index, attack));
   }
 }

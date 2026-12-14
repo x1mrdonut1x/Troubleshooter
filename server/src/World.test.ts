@@ -42,7 +42,9 @@ import {
   slimeJumpHeight,
   slimeJumpProgress,
 } from '@troubleshooter/shared';
+import { ENEMY_TYPES } from './enemyTypes';
 import { Monster } from './enemyTypes/Monster';
+import { Slime } from './enemyTypes/Slime';
 import { SpatialGrid } from './SpatialGrid';
 import { World } from './World';
 
@@ -151,7 +153,7 @@ test('an enemy walks to the player, hurts it on an interval, and the player resp
   assert.equal(player.health, PLAYER_MAX_HEALTH);
 });
 
-test('a slime walks like a monster on the ground and faster while its jump has it in the air', () => {
+test('a slime walks a little slower than a monster on the ground and faster while its jump has it in the air', () => {
   const world = new World(new EventWriter(), seededRandom(21));
   const player = addPlayerAtMapCenter(world, 0);
   const { enemies } = world;
@@ -167,7 +169,10 @@ test('a slime walks like a monster on the ground and faster while its jump has i
 
     const airborne = slimeJumpHeight(slimeJumpProgress(world.tick, slimeId)) > 0;
     const monsterStep = monsterX - enemies.x[0];
-    const expectedStep = monsterStep * (airborne ? SLIME_AIRBORNE_SPEED_MULTIPLIER : 1);
+    const expectedStep =
+      monsterStep *
+      (new Slime().speed / monster.speed) *
+      (airborne ? SLIME_AIRBORNE_SPEED_MULTIPLIER : 1);
     assert.ok(Math.abs(enemies.x[1] - slimeX - expectedStep) < 0.01, `tick ${world.tick}`);
     if (airborne) airborneTicks++;
   }
@@ -251,6 +256,25 @@ test('a hit pushes the enemy away from where the bullet came from', () => {
   assert.equal(enemies.health[0], monster.maxHealth - BULLET_DAMAGE);
   assert.ok(enemies.x[0] > xBeforeHit + 10, `moved from ${xBeforeHit} to ${enemies.x[0]}`);
   assert.ok(Math.abs(enemies.y[0] - player.y) < 1);
+});
+
+test('a hit pushes a boss back much less than a monster', () => {
+  const world = new World(new EventWriter(), seededRandom(10));
+  const player = world.players.add(0);
+  const { enemies } = world;
+  enemies.spawn(player.x + 300, player.y, EnemyKind.Monkey);
+  const fullHealth = enemies.health[0];
+
+  world.applyInput(0, { seq: 1, buttons: Button.Shoot, aim: 0 });
+  let xBeforeHit = enemies.x[0];
+  for (let i = 0; i < 60 && enemies.health[0] === fullHealth; i++) {
+    xBeforeHit = enemies.x[0];
+    world.step();
+  }
+
+  assert.ok(enemies.health[0] < fullHealth, 'never hit');
+  const pushed = enemies.x[0] - xBeforeHit;
+  assert.ok(pushed > 0 && pushed < 5, `pushed ${pushed}`);
 });
 
 test('a blast damages every enemy around the one the bullet touches, the nearer ones more', () => {
@@ -450,6 +474,46 @@ test('a wave that the players beat is followed by the next one ten seconds later
   assert.equal(waves.wave, 2);
 });
 
+test('the enemies of each wave are tougher and hit harder than those of the wave before', () => {
+  const world = worldWithImmortals(1, 35);
+  const { waves, enemies } = world;
+  const newest = () => {
+    const index = enemies.count - 1;
+    return {
+      health: enemies.maxHealth[index] / ENEMY_TYPES[enemies.kind[index] as EnemyKind].maxHealth,
+      damage: enemies.damageScale[index],
+    };
+  };
+
+  while (enemies.count === 0) world.step();
+  const first = newest();
+  enemies.health.fill(0);
+  while (waves.wave < 2 || enemies.count === 0) {
+    if (waves.wave < 2) enemies.health.fill(0);
+    world.step();
+  }
+  const second = newest();
+
+  assert.deepEqual(first, { health: 1, damage: 1 });
+  assert.ok(second.health > first.health);
+  assert.ok(second.damage > first.damage);
+});
+
+test('every wave ends with one boss, which comes after all the other enemies of the wave', () => {
+  const world = worldWithImmortals(1, 36);
+  const { waves, enemies } = world;
+  const bosses = () =>
+    [...enemies.kind.subarray(0, enemies.count)].filter(kind => kind === EnemyKind.Monkey).length;
+
+  while (waves.wave === 0 || waves.enemiesRemaining > enemies.count + 1) {
+    world.step();
+    assert.equal(bosses(), 0);
+  }
+  while (waves.enemiesRemaining > enemies.count) world.step();
+  assert.equal(bosses(), 1);
+  assert.equal(enemies.kind[enemies.count - 1], EnemyKind.Monkey);
+});
+
 test('more players face more enemies with more health, and find as many more powerups', () => {
   const firstWave = (playerCount: number) => {
     const world = worldWithImmortals(playerCount, 32);
@@ -460,7 +524,7 @@ test('more players face more enemies with more health, and find as many more pow
   };
   const alone = firstWave(1);
   const together = firstWave(2);
-  assert.equal(together.size, alone.size * 2);
+  assert.equal(together.size - 1, (alone.size - 1) * 2, 'one boss however many play');
   assert.ok(together.health > alone.health);
 
   const powerupsAfter = (playerCount: number, kills: number) => {
@@ -485,7 +549,7 @@ test('enemies keep appearing around a player who stands in a corner of the map',
   const { enemies, players } = world;
 
   const tries = 200;
-  for (let i = 0; i < tries; i++) enemies.spawnNear(players, EnemyKind.Monster, 1);
+  for (let i = 0; i < tries; i++) enemies.spawnNear(players, EnemyKind.Monster, 1, 1);
 
   assert.ok(enemies.count >= tries * 0.95, `only ${enemies.count} of ${tries} appeared`);
   for (let i = 0; i < enemies.count; i++) {

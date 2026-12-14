@@ -32,7 +32,6 @@ const GRID_CELL_SIZE = 64;
 const SEPARATION = ENEMY_RADIUS * 2;
 const SEPARATION_STIFFNESS = 0.5;
 // A hit throws an enemy back by about a fifth of a second of walking.
-const KNOCKBACK_DISTANCE = 20;
 // New enemies appear just outside the view of the player they are sent after, at most this much
 // farther out than its margin, and never on anyone's screen.
 const SPAWN_VIEW_MARGIN = 100;
@@ -60,6 +59,7 @@ export class Enemies {
   readonly y = this.columns.add(new Float32Array(MAX_ENEMIES));
   readonly health = this.columns.add(new Float32Array(MAX_ENEMIES));
   readonly maxHealth = this.columns.add(new Float32Array(MAX_ENEMIES));
+  readonly damageScale = this.columns.add(new Float32Array(MAX_ENEMIES));
   readonly kind = this.columns.add(new Uint8Array(MAX_ENEMIES));
   private readonly attackCooldown = this.columns.add(new Uint16Array(MAX_ENEMIES));
   // The slot of the player whose bullet took the last of an enemy's health.
@@ -79,8 +79,17 @@ export class Enemies {
     private readonly routes: FlowField
   ) {}
 
-  /** `healthScale` is how many times tougher than one of the first wave the enemy is. */
-  spawn(x: number, y: number, kind: EnemyKind = EnemyKind.Monster, healthScale = 1) {
+  /**
+   * `healthScale` is how many times tougher than one of the first wave the enemy is, and
+   * `damageScale` how many times harder it hits.
+   */
+  spawn(
+    x: number,
+    y: number,
+    kind: EnemyKind = EnemyKind.Monster,
+    healthScale = 1,
+    damageScale = 1
+  ) {
     if (this.count === MAX_ENEMIES) return;
 
     while (this.idInUse[this.nextId]) {
@@ -98,6 +107,7 @@ export class Enemies {
     this.y[index] = y;
     this.health[index] = health;
     this.maxHealth[index] = health;
+    this.damageScale[index] = damageScale;
     this.kind[index] = kind;
     this.killer[index] = NO_KILLER;
   }
@@ -107,7 +117,7 @@ export class Enemies {
    * places tried were off the map, in a wall or in sight of another player, the caller simply
    * tries again on a later tick.
    */
-  spawnNear(players: Players, kind: EnemyKind, healthScale: number): boolean {
+  spawnNear(players: Players, kind: EnemyKind, healthScale: number, damageScale: number): boolean {
     const target = players.randomLiving();
     if (!target || this.count === MAX_ENEMIES) return false;
 
@@ -133,7 +143,7 @@ export class Enemies {
       const inWall = this.buildings.health[buildCellAt(x, y)] > 0;
 
       if (onMap && !inWall && !players.isInAnyView(x, y, SPAWN_VIEW_MARGIN)) {
-        this.spawn(x, y, kind, healthScale);
+        this.spawn(x, y, kind, healthScale, damageScale);
         return true;
       }
     }
@@ -196,6 +206,11 @@ export class Enemies {
     this.y[enemy] = y + dy * scale;
   }
 
+  /** What a blow of the enemy at `index` takes off, a player's health or a wall's. */
+  attackDamage(index: number, attack: EnemyAttack) {
+    return Math.round(attack.damage * this.damageScale[index]);
+  }
+
   /** Heads for the next corner of the route. A wall at that corner is in the way, and gets broken down. */
   private followRoute(enemy: number, stepDistance: number, attack: EnemyAttack) {
     const { buildings, routes } = this;
@@ -205,7 +220,9 @@ export class Enemies {
 
     const wall = buildings.nearestWallAtCorner(routes.aimColumn, routes.aimRow, x, y);
     if (wall !== -1 && distanceToBuildCell(wall, x, y) <= WALL_REACH) {
-      if (this.tryAttack(enemy, attack.attackIntervalTicks)) buildings.damage(wall, attack.damage);
+      if (this.tryAttack(enemy, attack.attackIntervalTicks)) {
+        buildings.damage(wall, this.attackDamage(enemy, attack));
+      }
       return;
     }
 
@@ -365,7 +382,8 @@ export class Enemies {
     const distance = Math.sqrt(dx * dx + dy * dy);
     if (distance < 1e-3) return;
 
-    this.x[enemy] += (dx / distance) * KNOCKBACK_DISTANCE;
-    this.y[enemy] += (dy / distance) * KNOCKBACK_DISTANCE;
+    const { knockback } = ENEMY_TYPES[this.kind[enemy] as EnemyKind];
+    this.x[enemy] += (dx / distance) * knockback;
+    this.y[enemy] += (dy / distance) * knockback;
   }
 }

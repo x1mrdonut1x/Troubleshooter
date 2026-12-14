@@ -14,6 +14,8 @@ export interface EnemyAttack {
 export interface EnemyType {
   /** The health of one in the first wave, later waves are tougher. */
   readonly maxHealth: number;
+  /** How far a hit pushes it back. */
+  readonly knockback: number;
   /** One tick of the enemy at `index`. */
   act(enemies: Enemies, index: number, players: Players, tick: number): void;
 }
