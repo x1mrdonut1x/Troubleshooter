@@ -17,28 +17,33 @@ const MAX_CATCH_UP_MS = 250;
 // ponytail: every room is simulated on this one thread, and `yarn bench` puts a full room with a
 // full horde at about 0.3 ms per tick, 0.5 ms with walls all over the map. Run several processes
 // behind a router that keeps each room on one of them to host more.
-const MAX_ROOMS = 32;
+const MAX_ROOMS = 1;
 const SHUTDOWN_TIMEOUT_MS = 1000;
 const CLOSE_GOING_AWAY = 1001;
 
 const rooms = new Map<string, Room>();
 const scoreboard = new Scoreboard();
 
-/** A valid requested code names the room to join or create, anything else means any room with space. */
+/**
+ * A valid requested code names the room to join or create, anything else means any room with
+ * space. When no more rooms can be opened, players who asked for a new one join any with space.
+ */
 function findRoom(requestedCode: string | null): Room | undefined {
-  let code = requestedCode;
-  if (code !== null && ROOM_CODE_PATTERN.test(code)) {
-    const requested = rooms.get(code);
+  const hasValidCode = requestedCode !== null && ROOM_CODE_PATTERN.test(requestedCode);
+  if (hasValidCode) {
+    const requested = rooms.get(requestedCode);
     if (requested) return requested;
-  } else {
+  }
+
+  const canOpenRoom = rooms.size < MAX_ROOMS;
+  if (!hasValidCode || !canOpenRoom) {
     for (const room of rooms.values()) {
       if (!room.isFull) return room;
     }
-    code = randomBytes(4).toString('hex');
   }
+  if (!canOpenRoom) return undefined;
 
-  if (rooms.size >= MAX_ROOMS) return undefined;
-
+  const code = hasValidCode ? requestedCode : randomBytes(4).toString('hex');
   const room = new Room(code, scoreboard);
   rooms.set(code, room);
   return room;
