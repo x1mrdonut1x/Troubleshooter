@@ -16,6 +16,7 @@ import {
   MAP_WIDTH,
   MAX_POWERUP_LEVEL,
   MONEY_PER_KILL,
+  ORB_PULL_RADIUS,
   PLAYER_FIRE_INTERVAL_TICKS,
   PLAYER_MAX_HEALTH,
   PLAYER_RADIUS,
@@ -357,6 +358,25 @@ test('every killed enemy leaves an orb, and the player who walks over it gets it
   assert.ok(strongXp > weakXp, 'a tougher enemy is worth more');
   assert.equal(player.xp, weakXp + strongXp);
   assert.equal(orbs.count, 0);
+});
+
+test('a player very close to an orb draws it in, one further away does not', () => {
+  const world = new World(new EventWriter(), () => 0.99);
+  const player = addPlayerAtMapCenter(world, 0);
+  const { orbs } = world;
+  orbs.drop(player.x + ORB_PULL_RADIUS - 1, player.y, monster.maxHealth);
+  orbs.drop(player.x - ORB_PULL_RADIUS - 20, player.y, monster.maxHealth);
+  const [closeX, farX] = orbs.x;
+  world.step();
+
+  assert.equal(orbs.count, 2);
+  assert.equal(player.xp, 0);
+  assert.ok(orbs.x[0] < closeX, 'the close orb moved toward the player');
+  assert.equal(orbs.x[1], farX, 'the far orb stayed');
+
+  for (let i = 0; i < 5; i++) world.step();
+  assert.equal(orbs.count, 1);
+  assert.equal(player.xp, orbXp(monster.maxHealth, false));
 });
 
 test('a rare orb holds more experience', () => {

@@ -3,18 +3,20 @@ import {
   ORB_RADIUS,
   PLAYER_RADIUS,
   RARE_ORB_CHANCE,
+  TICK_DT,
   createOrbList,
+  orbPullShare,
   orbXp,
 } from '@troubleshooter/shared';
 import { Columns } from './Columns';
-import type { Players } from './Players';
+import type { Player, Players } from './Players';
 
 const MAX_ORB_IDS = 0x10000;
 const REACH = PLAYER_RADIUS + ORB_RADIUS;
 
 /**
- * Experience orbs on the ground. Every killed enemy leaves one, and the first living player to
- * walk over it gets its experience. They stay until someone does.
+ * Experience orbs on the ground. Every killed enemy leaves one, the nearest living player draws it
+ * in once very close, and gets its experience when it touches them. They stay until someone does.
  */
 export class Orbs {
   count = 0;
@@ -72,7 +74,19 @@ export class Orbs {
 
   collect() {
     for (let i = this.count - 1; i >= 0; i--) {
-      if (this.giveToPlayerInReach(i)) this.remove(i);
+      const player = this.nearestLivingPlayer(i);
+      if (!player) continue;
+
+      const dx = player.x - this.x[i];
+      const dy = player.y - this.y[i];
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      const pull = orbPullShare(distance, TICK_DT);
+      this.x[i] += dx * pull;
+      this.y[i] += dy * pull;
+      if (distance * (1 - pull) > REACH) continue;
+
+      player.xp += this.xp[i];
+      this.remove(i);
     }
   }
 
@@ -82,18 +96,21 @@ export class Orbs {
     this.changesOverflowed = false;
   }
 
-  private giveToPlayerInReach(index: number): boolean {
+  private nearestLivingPlayer(index: number): Player | undefined {
+    let nearest: Player | undefined;
+    let nearestDistanceSquared = Infinity;
     for (const player of this.players.slots) {
       if (!player?.alive) continue;
 
       const dx = player.x - this.x[index];
       const dy = player.y - this.y[index];
-      if (dx * dx + dy * dy > REACH * REACH) continue;
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared >= nearestDistanceSquared) continue;
 
-      player.xp += this.xp[index];
-      return true;
+      nearest = player;
+      nearestDistanceSquared = distanceSquared;
     }
-    return false;
+    return nearest;
   }
 
   private remove(index: number) {

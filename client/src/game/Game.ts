@@ -321,7 +321,7 @@ export class Game {
       moving: this.localPlayer.isMoving,
     });
     this.pickups.draw();
-    this.orbs.draw();
+    this.orbs.draw(elapsedMs / 1000, this.players);
     this.enemies.draw(renderTime);
     this.aimWall();
     this.bullets.draw(elapsedMs, this.enemies, this.buildings.walls);

@@ -1,5 +1,19 @@
 export const MAX_ORBS = 1024;
 export const ORB_RADIUS = 8;
+/** A living player this close to an orb, center to center, draws it in. */
+export const ORB_PULL_RADIUS = 64;
+// Faster than the fastest player, so an orb always catches up with whoever draws it in.
+const ORB_PULL_SPEED = 400;
+
+/**
+ * The share of the way to a player `distance` away that an orb travels in `seconds`: 0 while the
+ * player is out of pull reach, 1 once it gets there.
+ */
+export function orbPullShare(distance: number, seconds: number): number {
+  if (distance > ORB_PULL_RADIUS) return 0;
+  if (distance === 0) return 1;
+  return Math.min(1, (ORB_PULL_SPEED * seconds) / distance);
+}
 
 // An enemy is worth one point of experience for every this much health it started with, so
 // tougher kinds and later waves drop more.

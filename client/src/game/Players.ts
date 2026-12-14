@@ -61,6 +61,23 @@ export class Players {
     this.views.get(slot)?.sprite.shoot(this.renderer.time);
   }
 
+  /** Where the living player nearest to the point was last drawn. */
+  nearestLiving(x: number, y: number): { x: number; y: number } | undefined {
+    let nearest: { x: number; y: number } | undefined;
+    let nearestDistanceSquared = Infinity;
+    for (const { sprite, alive } of this.views.values()) {
+      if (!alive) continue;
+
+      const position = sprite.container;
+      const distanceSquared = (position.x - x) ** 2 + (position.y - y) ** 2;
+      if (distanceSquared >= nearestDistanceSquared) continue;
+
+      nearest = position;
+      nearestDistanceSquared = distanceSquared;
+    }
+    return nearest;
+  }
+
   /** Whether a living player stands in the cell of the build grid or reaches into it, going by where each was last drawn. */
   isAnyTouchingCell(cell: number): boolean {
     for (const { sprite, alive } of this.views.values()) {
